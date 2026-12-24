@@ -59,7 +59,7 @@ _HASH = re.compile(r"[0-9a-f]{64}\Z")
 _PRODUCT_VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)\Z")
 _SHARED_SCHEMA = "creative_second_brain_shared_surface_v1"
 _HOST_OVERLAY_SCHEMA = "creative_second_brain_host_runtime_overrides_v1"
-_READER_SERVICE_GENERATION = "knowledge-nebula-server-v9"
+_READER_SERVICE_GENERATION = "knowledge-nebula-server-v10"
 _READER_STARTUP_SECONDS = 45.0
 _READER_BUSY_RECOVERY_SECONDS = 10.0
 _READER_GENERATION = re.compile(r"knowledge-nebula-server-v([1-9]\d*)\Z")
@@ -325,29 +325,11 @@ def _reader_page_token(origin: str, cfg: dict) -> str:
 def _handoff_existing_reader(origin: str, cfg: dict) -> bool:
     """Ask an older reader to drain writes; false means only a transport race."""
     try:
-        token = _reader_page_token(origin, cfg)
-        _, body = _reader_request(origin + "/api/handoff", data=json.dumps({"generation": _READER_SERVICE_GENERATION}).encode("utf-8"), headers={
-            "Origin": origin, "X-Nebula-Token": token, "Content-Type": "application/json",
-        }, timeout=20)
-        result = json.loads(body.decode("utf-8"))
-        if not isinstance(result, dict) or result.get("status") != "retiring":
-            raise ValueError("reader handoff was not accepted")
-        return True
-    except HTTPError as error:
-        if error.code == 409:
-            # Another opener already closed admission.  Poll the same root;
-            # never bind a second fallback listener while it drains.
-            return True
-        if error.code in {404, 405}:
-            raise ValueError("existing reader is an older generation without safe handoff; close it through an authorized migration, then retry") from error
-        raise ValueError("existing reader did not accept authenticated handoff: HTTP " + str(error.code)) from error
-    except (URLError, OSError):
-        # Another opener can complete the authenticated handoff between our
-        # status read and token request.  The caller must recheck this same
-        # root within its existing deadline before it can ever start a child.
-        return False
-    except (ValueError, json.JSONDecodeError) as error:
-        raise ValueError("existing reader did not complete safe handoff: " + str(error)) from error
+        from reader_handoff import request_retirement
+    except ImportError as error:
+        raise ValueError("reader handoff is unavailable") from error
+    return request_retirement(origin, cfg, _READER_SERVICE_GENERATION,
+                              page_token=_reader_page_token, request=_reader_request)
 
 
 def _reader_refresh_job(origin: str, cfg: dict, *, deadline: float, resume_job: str | None = None) -> dict:

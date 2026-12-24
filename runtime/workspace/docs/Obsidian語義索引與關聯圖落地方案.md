@@ -107,68 +107,6 @@ Bridge 需由至少一份正式 source、application、回饋事件或人工整�
 
 `$brain-think` 的 `prepare` 在 packet 加 `established_tensions`：取選中來源（材料候選，加上 `--note` 路徑中的來源編號）的知識點，及這些知識點所屬概念內的全部知識點，找出已成立的跨來源關係，類型限 `contradicts`、`limits`、`tradeoff`。每條有 `relation_id`、`relation_type`、`insight`、雙方 `kp_uid`、雙方來源編號與來源筆記路徑；涉及選中來源的先排，最多 6 條，其餘數量見 `established_tensions_omitted`（只計超過 6 條上限而未列出的）。張力按此次序逐條成對納入：該條雙方來源筆記中尚未在必讀清單內的（空路徑不計），須全部放得進本次讀取上限的剩餘名額，才納入並加入 `required_paths`；名額 = 必讀的讀取上限（一般 10；只有一個材料候選而必讀不超過 16 份時為 16）減去去重後的使用者筆記與材料候選必讀數目；雙方筆記已在清單內的一律納入，不佔名額。放不下的整條不納入、也不加任何路徑，改列於 `established_tensions_over_capacity`（每條有 `relation_id`、`relation_type`、`insight`、`concept_names`、雙方來源編號），並在 `gaps` 加一項 `reason` 為 `established_tensions_over_capacity` 的紀錄（`message` 說明未納入的條數及不可聲稱已回應這些張力，附 `relation_ids`），`reading_tasks` 也補一句提示；這不令 packet 變成 `needs_review`。已納入的張力雙方筆記仍須實讀，仍適用 `required_source_bundle_incomplete` 規則；使用者筆記或材料候選本身超出上限，照原有規則處理；既有 `candidate_only` 相鄰探索不變。packet 有 `established_tensions` 時，answer 須有 `tension_responses`：每條張力一項 `{relation_id, response}`，用一句話交代在甚麼條件下哪一方成立；缺少、空白、不認得的 `relation_id`（含只列於 `established_tensions_over_capacity` 的未納入張力）、重複或未涵蓋 `established_tensions` 全部張力時，`answer` 與 `intake-handoff` 以錯誤碼 `tension_responses_missing`、`tension_response_invalid`、`tension_response_uncovered` 拒絕。沒有張力時行為不變。
 
-#### 舊庫回填（P4）
-
-跨來源關係只在新入庫時產生，舊庫的來源之間因此幾乎沒有互相連起來；另有一批知識點沒有歸入任何概念（下稱「未歸概念知識點」）：舊 schema 沒有 `reusable_concept_*` 欄位的，和新 schema 判為 `not_reusable`、附原理由的。`tools/concept_backfill.py`（只屬 OPS）按主題或全庫分批補上。判斷由 AI 填決定檔，程式負責分組、列出候選、驗證、寫入與讀回，不替 AI 判斷有沒有洞見。常數與錯誤碼只在該模組定義，此處只寫語義與數值。
-
-| 命令 | 寫入 | 作用 |
-|---|---|---|
-| `themes [--top N] [--json]` | 零 | 列出主題組：組編號、種子、成員名、來源數、未歸概念知識點數、組內跨來源相似對數 |
-| `prepare --seed "<概念名或 kp_uid>" [--size 20] [--job-id ID]` | 只寫 `outputs/concept_backfill/<job_id>/`，不寫 vault | 以種子決定一個主題組，寫出 `work_order.md`、預填結構的 `decisions.draft.json`、`job.json`（成員、候選對、`prior_registry_fingerprint`、會被改寫的 KP 筆記 sha256） |
-| `plan-all --batch-id ID [--chunk-pairs 40]` | 只寫 `outputs/concept_backfill/`，不寫 vault | 全庫候選對一次劃分成互不重疊的 chunk，每個 chunk 是一個普通 job（`<batch-id>-C01…`），另寫 `<batch-id>/manifest.json`；見下「全庫分批」 |
-| `check --job-id ID --decisions FILE` | 零 | 列出 issues，格式同 `check-plan`；通過才可 apply |
-| `apply --job-id ID --decisions FILE --dry-run` | 零 | 列出每一項會發生的寫入：新增的 relation 行（完整 JSON）、KP 筆記的 frontmatter 差異、registry 行差異、會重繪的概念頁、同概念報告 |
-| `apply --job-id ID --decisions FILE` | 寫入 vault 與 `receipt.json` | 寫入後重繪涉及來源的概念頁 |
-
-**成員與主題組。** 成員是有效概念頁（`concept_notes_with_kp_uids` 中有 linked 知識點者，含新格式、舊格式生成頁與手寫頁）和未歸概念知識點。成員之間用 `PriorIndex`（見上節「舊知識候選的評分」）以成員文字互查，只比較跨來源的成員（兩者同屬一個單一來源不算）。主題組由種子以決定性方式長出：每次加入與組內相似度總和最高的成員（同分取較前者），至組大小 `BACKFILL_GROUP_SIZE`（20）為止；兩成員相似度達 `BACKFILL_GROW_MIN_SCORE`（0.15）才互相拉入；一組須涵蓋至少 `BACKFILL_GROUP_MIN_SOURCES`（4）個來源。`themes` 按組內跨來源相似對數（相似度達 `BACKFILL_THEME_PAIR_MIN_SCORE`，即 `PRIOR_LINK_MIN_SCORE`）排序，一組的種子不可已在先前列出的組內，且與先前各組重疊的成員不可超過本組成員的 `BACKFILL_THEME_OVERLAP_MAX`（一半）。同一份資料輸出相同。
-
-**候選對。** 每個成員在組內取來自其他來源、分數大於 0 的前 `BACKFILL_PARTNERS_PER_MEMBER`（3）個夥伴，去重後即為候選對，按分數由高至低編號 `P-01…`，上限 `BACKFILL_PAIR_MAX`（60）。已有 linked 跨來源關係的配對照樣列出並標明「已有關係：類型」；之後的 link 若與該行相同（同一端點、同一類型）以 `backfill_link_exists` 拒絕，不覆蓋其他工作的行。
-
-**決定檔。** `{job_id, links, same_concept, not_linked, loose}`，每個候選對必須有一條 link、或一條 `same_concept`、或被一條 `not_linked` 點名（寫在 `pair_id`，或在 `reason` 寫出 pair 編號）。
-
-- `not_linked`：一條最多點名 `PRIOR_DISMISS_GROUP_MAX` 個，`reason` 去掉編號與標點後最少 `PRIOR_DISMISS_REASON_MIN_CHARS` 字；兩個常數取自 `ingest_rail.py`，不重新定義。
-- `links`：`{pair_id, from_kp_uid, to_kp_uid, relation_type, insight, confidence}`。兩個 kp_uid 分屬該候選對的兩個成員、來自不同來源；方向明確，`from` 對 `to` 成立該關係（例如「from 限制 to」），方向相反是另一條關係；`relation_type` 在 `RELATION_TYPES` 內；`confidence` 為高／中／低；`insight` 的改寫重疊與泛論檢查與入庫相同：兩者都呼叫 `ingest_rail.py` 的 `relation_vocabulary_issues` 與 `insight_content_issues`（入庫的 `prior_knowledge_issues` 同樣呼叫，行為與錯誤訊息不變）。同一個 job 的 link 上限 `BACKFILL_LINK_SAFETY_LIMIT`（30），只作防止失控。
-- `same_concept`：`{pair_id, reason}`，只報告「這兩個成員是同一個概念」，不搬頁、不合併，不產生任何寫入；列在 dry-run 與 receipt，作為日後合併的依據。
-- `loose`：每個未歸概念知識點都要有一項決定。`new_concept`：填 `name` 與 `reason`，`name` 不可與任何現有概念頁同名（相同請改 `join_concept`），也不可與現有頁面只差大小寫、空白或標點，或落在同一個筆記檔名；`join_concept`：只可加入**新格式**概念，`name` 須完全相同，必填 `understanding_delta`；舊格式頁與手寫頁不可加入，因為拼接做法不改舊頁的 frontmatter，遇到它們只可用 link；`leave_loose`：填 `reason`。原來是 `not_reusable` 的知識點改判為 `new_concept` 或 `join_concept` 時，`reason` 須說明為何推翻原判（至少 `BACKFILL_OVERTURN_REASON_MIN_CHARS`（12）字，且不是重複原理由）。
-
-**寫入。** 只經現有的 owner，順序是 KP 筆記、已完成來源的完成後修訂（見下）、registry、概念頁，全部在 vault 寫入鎖內。
-
-- relation 行：與入庫的跨來源行同一格式，由 `obsidian_vault_adapter.py` 的 `cross_source_relation_row` 組裝（入庫與回填共用），`source_id`、`source_identity`、`source_note_path` 取 from 方來源（讀 `sources.jsonl`），`evidence` 取 from 知識點筆記的 `source_anchor`（超過 `BACKFILL_EVIDENCE_MAX_CHARS`，即入庫字幕證據的 700 字上限時，截斷並加「…」），`job_id` 為回填 job，並新增 `origin: "backfill"`（入庫寫的行沒有此欄）。已撤回的行不復活；內容不變不重寫。
-- 未歸概念知識點的 `new_concept`／`join_concept`：在 KP 筆記 frontmatter 寫入或改寫 `reusable_concept_status: reusable`、`reusable_concept_name`、`reusable_concept_reason`，其餘位元組（含行尾）不變。**權威是 KP 筆記的 frontmatter**：概念歸屬由 `reusable_concept_decision` 讀它，`knowledge_points.jsonl` 不存這三個欄位，所以 `new_concept` 只改筆記；`join_concept` 另在該知識點的 registry 行寫入 `concept_name`、`understanding_delta`、`job_id`（與入庫相同，概念頁「目前理解」讀它）。
-- 已完成來源的 KP 筆記：上一項改寫的 KP 筆記若屬已完成 v2 來源，**只可經唯一寫入口改寫並登記完成後修訂，不可單獨改寫筆記**。如何判斷屬於已完成來源，以及寫入口的行為、錯誤碼、拒絕條件與容許的例外，只在[Compiler Worker 規格〈已完成成果的目前修訂與跨平台讀回〉](Compiler%20Worker與Knowledge%20Package設計及驗收規格.md#已完成成果的目前修訂與跨平台讀回)定義，此處不重複。回填的對應：筆記由 `write_notes` 呼叫寫入口的 `stage_kp_notes` 暫存、由 `register_completion_revisions` 呼叫 `register_kp_notes` 登記並讀回、失敗時由 `restore_notes` 呼叫 `restore_kp_notes` 放回，不改原完成收據與知識內容，並與筆記寫入同一個交易：寫入筆記後，每個受影響的來源接受一份修訂紀錄，內容是該來源已接受的全部改動加上本 job 的筆記（變更路徑、收據記錄的原雜湊、現有位元組雜湊；前一指標 hash）；理由是「P4 概念回填加入 reusable_concept_* 欄位（不改知識內容）」，若筆記原已有判斷而被改寫，理由附註此事（中斷後重跑時，原判斷取自 job 在 `prepare` 時記下的 `loose.prior_status`，附註與不中斷時相同）；證據是本 job 在寫入前保存、之後不再改寫的 `apply_state.json`，其 `after.notes` 記有該筆記寫入後的 sha256，登記前須與現有位元組相同。登記後立即以 `completed_receipt_readback` 讀回該來源。任何一步失敗，已登記的紀錄與指標全部撤銷、本次執行寫入的筆記放回原狀（先前中斷的執行已寫入的筆記不動，由再跑補登記），registry 與概念頁不寫，以 `backfill_completion_revision_failed` 報錯，修好原因後重跑同一個 apply。寫入口拒絕的情況（其 `completed_kp_*` 碼附在訊息內）：寫入前即以 `backfill_completion_revision_unsupported` 拒絕（dry-run 同樣拒絕），改走內容修訂流程或讓該點維持未歸類。
-- 概念頁：apply 最後呼叫 `project_concept_graph_for_sources`，範圍是所有涉及的來源；兩端的新格式頁與舊格式頁都顯示關係，未歸概念知識點生成新概念頁。
-- 星雲：投影後若 vault 已安裝星雲（`outcome-pages/nebula.html`），呼叫 `knowledge_nebula.refresh_installed`；沒有安裝則不做。結果的詞彙見 §3「思考紀錄保存」的星雲收據詞彙；任何結果都只記在 receipt，不使已寫入的回填失敗。
-- `receipt.json`：`execution`（`check_seconds`、`writes_seconds`、`projection_seconds`、`apply_seconds`，以及 `prepare_to_apply_seconds`）、各類數量、同概念報告、改動檔清單（路徑與前後 sha256）、`completion_revisions`（實際登記的來源、修訂紀錄路徑與雜湊、筆記路徑；沒有已完成來源時為空）、星雲結果。
-
-**可重跑與拒絕。** dry-run 在 系統暫存位置的一次性副本（只含 apply 會動的檔案）上執行與 apply 相同的程式，所以列出的寫入與實際 apply 完全一致，用完即刪，不寫 vault 與 job；已完成來源的修訂不在副本內登記，dry-run 以 `completion_revisions` 列出會登記的來源與筆記，並與 apply 同樣拒絕接不住的情況。apply 在以下情況拒絕且零寫入：check 不通過（check 以當前 vault 重跑，見下「全庫分批」的防護收窄）；要改寫的 KP 筆記 sha256 與 prepare 時不同，或 link 端點已不再是 linked（`backfill_stale_job`）；已完成來源的筆記接不住修訂（`backfill_completion_revision_unsupported`）。apply 開始寫入前先把決定檔的 sha256 與預期結果記入 job 內的 `apply_state.json`：同一個 job id 中斷後再跑會接著做（檔案落在寫入前或寫入後的狀態都接受，其他狀態拒絕；已寫入而尚未登記修訂的已完成來源筆記，由再跑補登記），並改用另一份決定檔也拒絕；全部完成後（有 `receipt.json`）重跑同一個 apply 回報 `already_applied`，零寫入。KP 筆記與 registry 寫入保留原行尾；registry 必須是標準形式（每行一個鍵排序的 JSON、依主鍵排序），否則以 `backfill_registry_not_canonical` 拒絕。
-
-錯誤碼（每條規則各一個）：`backfill_job_id_mismatch`、`backfill_section_invalid`、`backfill_pair_unaccounted`、`backfill_pair_unknown`、`backfill_pair_conflict`、`backfill_dismiss_group_too_large`、`backfill_dismiss_reason_thin`、`backfill_link_direction_missing`、`backfill_link_endpoint_not_in_pair`、`backfill_link_same_source`、`backfill_link_insight_missing`、`backfill_link_confidence_invalid`、`backfill_link_duplicate`、`backfill_link_limit`、`backfill_link_exists`、`backfill_link_evidence_missing`、`backfill_source_unknown`、`backfill_same_concept_reason_thin`、`backfill_loose_unaccounted`、`backfill_loose_unknown`、`backfill_loose_duplicate`、`backfill_loose_decision_invalid`、`backfill_loose_name_missing`、`backfill_loose_reason_missing`、`backfill_loose_name_exists`、`backfill_loose_name_near_duplicate`、`backfill_loose_name_collision`、`backfill_loose_delta_unexpected`、`backfill_loose_background`、`backfill_join_target_missing`、`backfill_join_legacy_page`、`backfill_join_delta_missing`、`backfill_overturn_reason_missing`、`backfill_kp_note_missing`、`backfill_kp_note_unwritable`、`backfill_stale_job`、`backfill_registry_not_canonical`、`backfill_completion_revision_unsupported`、`backfill_completion_revision_failed`、`backfill_projection_failed`；與入庫共用的 `relation_type_invalid`、`cross_link_insight_paraphrase`、`cross_link_insight_generic`。
-
-命令層級的拒絕：`backfill_seed_not_found`、`backfill_seed_ambiguous`、`backfill_theme_too_narrow`（組不足 4 個來源）、`backfill_job_id_invalid`、`backfill_job_exists`、`backfill_batch_exists`（`plan-all`：批次資料夾或任一 `<batch-id>-Cnn` 已存在）、`backfill_job_missing`、`backfill_vault_mismatch`、`backfill_vault_unreadable`、`backfill_file_unreadable`、`backfill_size_invalid`（`--size` 或 `--chunk-pairs` 不合規）。`plan-all` 的 batch id 不合規（含超過 60 字）用 `backfill_job_id_invalid`。
-
-程式能強制結構、端點真實存在、詞表、不可只改寫、可重跑與不復活；「這條線是否真的有洞見」的抽查邊界與入庫相同，見 [Compiler §7.2](Compiler%20Worker與Knowledge%20Package設計及驗收規格.md#72-三種來源的程式工作單)「舊知識連結」第 6 項。
-
-##### 全庫分批
-
-主題組之間的成員最多重疊一半，同一對會被重複判斷。全庫分批把全庫的候選對一次劃分成互不重疊的小批（chunk），每對只判斷一次；所有 chunk 由同一個 vault 狀態一起準備、一起交給 AI 判斷，之後逐個 apply，期間不用重新 prepare。命令：`plan-all --batch-id ID [--chunk-pairs 40]`，只寫 `outputs/concept_backfill/`，零寫 vault。
-
-**候選對與門檻。** 每個成員取來自其他來源、分數大於 `BACKFILL_PAIR_MIN_SCORE`（0.0）的前 `BACKFILL_PARTNERS_PER_MEMBER`（3）個夥伴，去重後即為全庫候選對（與主題組同一規則，範圍是全庫）。門檻依據：試點中最低分的真實連結是 0.109，設 0.1 的門檻會貼近真實連結；否決一對的成本只是一句 `not_linked` 理由，所以只要求分數大於 0。先取夥伴、後扣除下述排除的對，所以被排除的對不會讓排名較後的夥伴遞補。
-
-**pair 的身份與排除。** pair 的身份是兩個成員的 key 排序後的組合；key 在概念頁是它的 vault 相對路徑（`concepts/<名稱>.md`），在未歸概念知識點是 kp_uid。下列兩類不列入，數量記在 manifest：
-
-- 已有關係：兩端之間已有 `linked` 的 `cross_source` 關係，入庫或回填皆計；成員是概念時，以其任一知識點計。已撤回的行不計。
-- 已決定：同一 vault 中 `receipt.json` 為 `applied` 的 job，其 `job.json` 內的全部 pair。依 check 的規則，一個通過的 job 每個 pair 都有 link、`same_concept` 或被 `not_linked` 點名，所以 applied job 的 pair 全部已決定；清單由各 job 的 `job.json`（成員 key 與 pair）推算，不另建檔案。只 prepare 或 plan-all 而未 apply 的 job 不算。
-
-已知缺口：未歸概念知識點經 `join_concept` 之後，key 由 kp_uid 變成概念頁路徑，之前決定過的 pair 身份因而對不上，下一輪 plan-all 可能再列出這類 pair（多判斷一次，否決成本很低）；同一輪之內不會發生，因為所有 chunk 同時產生。
-
-**chunk 劃分。** 決定性的鄰域增長：pair 按（分數降序、身份）排序；取分數最高的未分配 pair 作起點，然後反覆加入與 chunk 成員共用至少一個成員的未分配 pair（取分數最高者），直至 `--chunk-pairs`（預設 `BACKFILL_CHUNK_PAIRS` 40，不可超過 `BACKFILL_PAIR_MAX`）或沒有相鄰的 pair 為止，再開下一個 chunk。chunk 之間的 pair 互不重疊，合起來等於全部候選對扣除排除的對。起點總是剩下的最高分，所以 chunk 依其最高分降序編號：job id 為 `<batch-id>-C01`、`C02`…（chunk 數達 100 以上時位數加寬）；batch id 最長 `BATCH_ID_MAX_CHARS`（60）字，其餘規則同 job id。每個 chunk 是一個普通 job 資料夾（`job.json`、`work_order.md`、`decisions.draft.json`，格式同 prepare）：成員是 chunk 各對涉及的成員，`pairs` 是 chunk 的對，標明「已有關係」的做法不變；`job.json` 另有 `batch`（`batch_id`、`chunk_id`）與 `loose_decision_count`，`seed.query` 為 `plan-all <batch-id> <chunk_id>`。
-
-**loose KP 唯一決定。** 每個未歸概念知識點只在它最先出現的 chunk（按 chunk 編號）要求決定；其他含它的 chunk 把它列為背景（成員有 `background: true`，work order 寫「只作背景，不在此 chunk 決定」）：不出現在 draft 的 `loose`、不要求決定、不納入 `guard`，仍可作 link 的端點。決定檔仍為背景知識點寫了 `loose` 項時，以 `backfill_loose_background` 拒絕。
-
-**收窄後的防護（單一主題 job 同用，不設兩套）。** apply 與 check 只固定一件事：本 job 要改寫的 loose KP 筆記（`guard.notes`，只含本 job 要決定的點）的 sha256 與 prepare 時相同，不同即 `backfill_stale_job`（自己記錄在 `apply_state.json` 的寫入結果除外）。不再要求 `prior_registry_fingerprint`、`knowledge_points.jsonl`、`relations.jsonl`、`sources.jsonl` 的雜湊或概念頁集合與 prepare 時相同。取而代之，apply 以**當前 vault** 完整重跑 `check_all`（取得鎖後再算一次 plan，所以寫入依據的是寫入開始時磁碟上的 registry 行），包括：link 端點仍是 `linked`（否則 `backfill_stale_job`）；`backfill_link_exists`；`new_concept` 的名稱已被佔用，包括另一個 chunk 剛建立的概念，以 `backfill_loose_name_exists` 拒絕並提示改用 `join_concept`；`join_concept` 的目標仍是新格式概念。已開始 apply 的 job（有 `apply_state.json`）的名稱檢查改用 prepare 時的快照，因為它自己的寫入已是 vault 的一部分。冪等不變：已套用的 job 重跑回報 `already_applied`、零寫入，中斷後可續做。
-
-**manifest。** `outputs/concept_backfill/<batch-id>/manifest.json`，寫在所有 chunk 之後（沒有 manifest 的資料夾不算批次），不含時間戳，同一 vault 狀態輸出相同（各 chunk 的 `job.json` 另有 `created_at`、`prepared_epoch`）。內容：`schema_version`、`batch_id`、`vault`、`prior_registry_fingerprint`（紀錄用，不再是 apply 的條件）、常數、`member_count`、`candidate_pairs`（排除前總數）、`excluded`（`existing_relation`、`already_decided`、`decided_from_jobs`）、`planned_pairs`、`chunks`（`chunk_id`、`job_id`、`pairs`、`members`、`loose_decisions`、`max_score`、`min_score`）、`loose_decisions`，以及 `limitations`：`loose_without_candidate_pairs` 列出沒有任何候選對的未歸概念知識點，作為限制列出，不為它們另建 chunk；`decided_key_gap` 說明上述已知缺口。同一個 `--batch-id` 的資料夾，或任何 `<batch-id>-Cnn` 資料夾已存在時，以 `backfill_batch_exists` 拒絕且零寫入。
-
 ## 3. 問我的第二大腦：正式對話入口
 
 這是由當前 AI 執行的取證與推理工作流程。Python 負責材料、引用、版本及閱讀產物，不自行創造洞見。此節是「問我的第二大腦」完整論證與內含思考地圖的推理要求唯一責任位置；閱讀頁、樣式與導航見成果頁設計 §5。
@@ -208,14 +146,13 @@ Bridge 需由至少一份正式 source、application、回饋事件或人工整�
 
 相同身份與內容重跑會接續；不同內容、配對筆記已改、路徑越界或存在寫入鎖時拒絕覆蓋。中斷保留已寫紀錄，重跑原命令完成缺少的投影；若遺留鎖，先核實沒有仍在執行的寫入，不能盲目移除。只有保存、目錄唯一列、Obsidian 入口及 HTML 相對導航目標都讀回，正式入口才回 `complete`。保存後自動更新已安裝的星雲（讓這份紀錄以「新想法」星回到星雲，見知識星雲規格的「新星誕生」）；結果只記入收據的 `nebula` 欄位，不回退紀錄；詞彙見下。
 
-星雲收據詞彙（此處是唯一定義；呼叫 `knowledge_nebula.refresh_installed` 的兩個呼叫端各用自己的詞，程式詞彙沒有統一）：
+星雲收據詞彙（此處是唯一定義；由呼叫 `knowledge_nebula.refresh_installed` 的思考保存使用）：
 
 | 呼叫端與欄位 | 已更新或重建 | 沒有安裝 | 暫停 | 失敗 |
 |---|---|---|---|---|
 | 思考保存：`tools/thinking_archive.py` 的 `refresh_nebula`，收據 `nebula` 欄位 | `updated` | `not_installed` | `paused` | `refresh_failed` |
-| 概念回填：`tools/concept_backfill.py` 的 `refresh_nebula`，`receipt.json` 的星雲結果 | `refreshed` | `not_installed` | `paused` | `failed` |
 
-`paused` 是新加的結果：受管的閱讀層程式有未經發布關卡登記的改動（或檢查答不出）時，暫停重建，星雲沒有被重建，所以不算已更新；原因記在同一欄位的 `reason`，失敗則另記 `error`。`not_installed`、`paused` 與失敗都不使已保存的紀錄或已寫入的回填失敗。
+`paused` 是新加的結果：受管的閱讀層程式有未經發布關卡登記的改動（或檢查答不出）時，暫停重建，星雲沒有被重建，所以不算已更新；原因記在同一欄位的 `reason`，失敗則另記 `error`。`not_installed`、`paused` 與失敗都不使已保存的紀錄失敗。
 
 刷新入口會從保存紀錄重建頁面，不重新要求 AI 寫 HTML。來源更新或缺失、紀錄或筆記改動均標 `needs_review`；保留歷史快照，不能冒充依最新來源覆核。原 JSON 移除後，已知舊閱讀頁改為失效說明。思考紀錄獨立保存與重建，不依賴白板。
 

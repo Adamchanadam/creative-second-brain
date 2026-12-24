@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import shutil
 import subprocess
@@ -16,6 +17,23 @@ ENTRIES = {"brain-ask", "brain-think", "brain-check", "brain-create", "brain-fix
 
 def digest(data: bytes) -> str: return hashlib.sha256(data).hexdigest()
 def config_bytes(value: dict) -> bytes: return (json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
+
+
+def assert_carried_overrides(manager_path: Path) -> None:
+    sys.path.insert(0, str(manager_path.parent))
+    spec = importlib.util.spec_from_file_location("workspace_manager_carry_test", manager_path)
+    module = importlib.util.module_from_spec(spec)
+    assert spec and spec.loader
+    spec.loader.exec_module(module)
+    first, second = "tools/one.py", "tools/two.py"
+    a, b, c, d = (character * 64 for character in "abcd")
+    existing = {"host_runtime_overrides": {"schema": module.HOST_OVERLAY_SCHEMA, "files": {
+        first: {"base_sha256": a, "host_sha256": b},
+        second: {"base_sha256": c, "host_sha256": d},
+    }}}
+    assert module.carried_host_overrides(existing, {first: "e" * 64, second: c}, "Vault") == {second: d}
+    existing["host_runtime_overrides"]["files"][first]["base_sha256"] = "bad"
+    assert module.carried_host_overrides(existing, {first: "e" * 64, second: c}, "Vault") is None
 def hashes(root: Path, control: bool = False) -> dict[str, str]:
     return {p.relative_to(root).as_posix(): digest(p.read_bytes()) for p in root.rglob("*") if p.is_file() and "__pycache__" not in p.parts and (control or ".brain-management" not in p.parts)}
 
@@ -195,6 +213,7 @@ def main() -> int:
         build = work / "candidate"; run(str(ROOT / "scripts" / "build_profiles.py"), "--output", str(build), "--profile", "public-portable", cwd=ROOT)
         package = build / "public-portable"
     run(str(package / "scripts" / "verify_package.py"), "--package", str(package), cwd=package); manager = package / "scripts" / "manage_workspace.py"
+    assert_carried_overrides(manager)
 
     # New setup and v3 manager share the same inventory and encoding contract.
     fresh = work / "fresh"; setup(package, fresh)

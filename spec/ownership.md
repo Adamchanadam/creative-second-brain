@@ -4,6 +4,8 @@
 
 `owner_aliases` 是 `brain.json` 的選填清單，預設空；只用於核對作者、來源名稱及 content_owner 是否其實是提交者本人，不顯示在讀者頁面。
 
+`update_checks` 是 `brain.json` 的選填清單，由工作區自己擁有，更新時保留；`tools/brain_update.py` 換上新版本後會逐項執行，任何一項不通過便自動還原到更新前。最多五項，每項只有 `name`（唯一名稱）、`argv`（第一項是工作區內現存 `.py` 檔的相對路徑）及選填的 `timeout_seconds`（1 至 7200，預設 1800）；結束碼 0 才算通過。格式不合時更新在寫入前停止；沒有這個清單，只做產品自己的核對。
+
 vault 內的來源正文、registry、來源筆記、application note、思考紀錄、使用者 Obsidian 設定及輸入材料均是 user-owned product data。runtime 可在使用者明確執行對應命令時，按該命令既有契約寫入；setup 不會為姓名或 profile 重寫它們。
 
 新資料使用通用 `## 個人化消化`。來源正文中的人名屬原文內容，永不因個人化而刪改。

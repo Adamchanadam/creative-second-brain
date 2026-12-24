@@ -47,9 +47,13 @@ CONSTANT_NAMES = ("ENV_VAULT", "_ENV_VAULT")
 # Runtime tools that run directly but never touch a vault or a workspace's vault setting.
 # Each reason is checked below: such a tool must not mention a vault or the resolver at all.
 NO_BIND_ALLOWED = {
-    "brain_update": "updates the workspace's program files and documents; it never reads or writes vault content, and a damaged brain.json must not block the update that repairs it",
     "global_entry": "writes the user-level registry under the home folder; it has no vault",
     "infographic_visual_qc": "inspects one PNG file; it has no workspace or vault",
+}
+# Runs directly on a named installed workspace and only looks where its vault is; checked below: it asks
+# managed_vault_path and nothing else, so an inherited value is neither used nor refused.
+MANAGED_ONLY = {
+    "brain_update": "looks for a write lock and the running reader before it replaces program files; it never writes vault content",
 }
 # The only tool that may replace an inherited vault instead of refusing it, and why.
 LOOKUP_BIND = "bind_lookup_process_vault"
@@ -233,6 +237,10 @@ def check_entry_binding(tools: Path) -> dict[str, object]:
             # The reason must stay true: no vault, no resolver.
             assert "vault" not in source.lower() and "workspace_paths" not in source, (path.name, NO_BIND_ALLOWED[path.stem])
             continue
+        if path.stem in MANAGED_ONLY:
+            asked = [node for node in ast.walk(ast.parse(source)) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "managed_vault_path"]
+            assert len(asked) == 1 and 'config.get("vault")' not in source and 'config["vault"]' not in source, (path.name, MANAGED_ONLY[path.stem])
+            continue
         if problems:
             failures[path.name] = problems
     assert not failures, f"every directly runnable tool must call workspace_paths.bind_process_vault(root) right after its arguments: {failures}"
@@ -242,7 +250,7 @@ def check_entry_binding(tools: Path) -> dict[str, object]:
     assert not misuse, f"only {sorted(LOOKUP_BIND_ALLOWED)} may call workspace_paths.{LOOKUP_BIND}; a tool that writes must refuse a contradicting vault: {misuse}"
     for stem in LOOKUP_BIND_ALLOWED:
         assert lookup_bind_mentions((tools / f"{stem}.py").read_text(encoding="utf-8-sig")), f"allow-list names a tool that does not use {LOOKUP_BIND}: {stem}"
-    stale = sorted(set(NO_BIND_ALLOWED) - set(guarded))
+    stale = sorted((set(NO_BIND_ALLOWED) | set(MANAGED_ONLY)) - set(guarded))
     assert not stale, f"allow-list names tools that have no __main__ guard: {stale}"
     # The guard must not be vacuous.
     guard = 'if __name__ == "__main__":\n    raise SystemExit(main())\n'

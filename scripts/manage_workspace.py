@@ -67,10 +67,22 @@ def child(root,s):
 def file(p,label):
     plain(p)
     if not p.is_file(): raise ManagerError(f"{label} is not a regular file")
+def rename_new(source,p):
+    """Move a finished file or folder to a name that must still be free."""
+    if os.name!="nt" and os.path.lexists(p): raise FileExistsError(str(p))   # Windows refuses by itself; elsewhere the guard keeps other managers out
+    for attempt in range(20):   # as in stage(): another program may hold a new file for an instant
+        try: return os.rename(source,p)
+        except PermissionError:
+            if os.name!="nt" or attempt==19: raise
+            time.sleep(.05)
+def publish(p,data,pending=None):
+    """Every management file gets its name only when it is complete: an updater killed at any moment leaves the whole file or none."""
+    pending=pending or p.with_name(p.name+".pending-"+uuid.uuid4().hex)
+    with pending.open("wb") as h: h.write(data); h.flush(); os.fsync(h.fileno())
+    rename_new(pending,p)
 def write_new(p,v):
     p.parent.mkdir(parents=True,exist_ok=True); plain(p.parent); data=canon(v)+b"\n"
-    try:
-        with p.open("xb") as h: h.write(data); h.flush(); os.fsync(h.fileno())
+    try: publish(p,data)
     except FileExistsError as e: raise ManagerError("immutable transaction artifact already exists") from e
     if sha(p)!=sha_b(data): raise ManagerError("transaction artifact hash mismatch")
     return sha_b(data)
@@ -135,7 +147,7 @@ def host_adaptation_eligible(path,vault_name):
             and not path.startswith(".agents/skills/brain-")
             and not private(path,prefixes(vault_name)))
 def carried_host_overrides(existing,hashes,vault_name):
-    """Return only exact, current-candidate host adaptations already in brain.json."""
+    """Carry each valid host adaptation whose base still matches the candidate."""
     overlays=existing.get("host_runtime_overrides") if isinstance(existing,dict) else None
     if overlays is None: return {}
     if not isinstance(overlays,dict) or overlays.get("schema")!=HOST_OVERLAY_SCHEMA or not isinstance(overlays.get("files"),dict) or not overlays["files"]:
@@ -144,9 +156,10 @@ def carried_host_overrides(existing,hashes,vault_name):
     for path,record in overlays["files"].items():
         base=record.get("base_sha256") if isinstance(record,dict) else None
         host=record.get("host_sha256") if isinstance(record,dict) else None
-        if (not host_adaptation_eligible(path,vault_name) or hashes.get(path)!=base
+        if (not host_adaptation_eligible(path,vault_name) or not hexhash(base)
             or not hexhash(host) or host==base):
             return None
+        if hashes.get(path)!=base: continue
         result[path]=host
     return dict(sorted(result.items()))
 def make_config(existing,vault_name,name,hashes,host_overrides=None):
@@ -425,7 +438,8 @@ def control_snapshot(root,locked_guard_data=None):
         plain(item); relative=item.relative_to(root).as_posix()
         # The owner record is deliberately outside a plan's admission ticket:
         # its only valid transition is none -> this executor -> none.
-        if relative=="manager.lock": continue
+        # The verified-update record is the updater's own note and may change at any time.
+        if relative in {"manager.lock","update-verified.json"}: continue
         if item.is_file():
             # Windows refuses a second read handle while the guard byte is
             # locked.  The lease therefore supplies the bytes it has locked;
@@ -434,6 +448,12 @@ def control_snapshot(root,locked_guard_data=None):
             rows.append(relative+":"+digest)
         elif not item.is_dir(): raise ManagerError("management control state contains an unknown node")
     return sha_b("\n".join(rows).encode())
+def stopped_update(workspace,owner):
+    """Older installed updaters print this reason and nothing else, so it carries the way out."""
+    if nothing_to_undo(workspace,owner):
+        return f'an earlier update ({owner}) stopped with nothing left to undo. If no update is running now, delete the file "{ctl(workspace)/"manager.lock"}" and run the update again'
+    return (f'an earlier update ({owner}) did not finish. If no update is running now, restore it first, then run the update again: '
+            f'"{sys.executable}" -B "{workspace/"tools"/"brain_update.py"}" --workspace "{workspace}" --rollback {owner} (with the same --package or --archive option, if the update used one)')
 def control_admission(workspace,held_owner=None,ticket=None,locked_guard_data=None):
     """Read and authenticate management state without creating or repairing it."""
     root=ctl(workspace); plain(root)
@@ -447,7 +467,7 @@ def control_admission(workspace,held_owner=None,ticket=None,locked_guard_data=No
     guard_data=locked_guard_data if locked_guard_data is not None else guard.read_bytes()
     if guard_data!=guard_bytes(workspace): raise ManagerError("management guard is foreign or malformed")
     owner=manager_lock_owner(workspace)
-    if held_owner is None and owner is not None: raise ManagerError("workspace management exclusion lock belongs to another transaction")
+    if held_owner is None and owner is not None: raise ManagerError(stopped_update(workspace,owner))
     if held_owner is not None and owner!=held_owner: raise ManagerError("manager lock ownership changed; preserve it")
     state={"schema":ADMISSION_SCHEMA,"mode":"existing","workspace":str(workspace.resolve()),"guard_sha256":sha_b(guard_data),"control_snapshot_sha256":control_snapshot(root,locked_guard_data)}
     # A bootstrap ticket remains valid only for the executor which has just
@@ -456,14 +476,12 @@ def control_admission(workspace,held_owner=None,ticket=None,locked_guard_data=No
     if ticket is not None and ticket!=state: raise ManagerError("management admission changed before mutation")
     return state
 def bootstrap_guard(workspace):
-    root=ctl(workspace); plain(root)
-    try: root.mkdir()
+    root=ctl(workspace); plain(root); data=guard_bytes(workspace)
+    fresh=root.with_name(root.name+".pending-"+uuid.uuid4().hex); fresh.mkdir()   # the folder appears together with its guard
+    publish(fresh/"manager.guard",data)
+    try: rename_new(fresh,root)
     except FileExistsError as error: raise ManagerError("management control appeared during bootstrap") from error
-    guard=root/"manager.guard"; data=guard_bytes(workspace)
-    try:
-        with guard.open("xb") as handle: handle.write(data); handle.flush(); os.fsync(handle.fileno())
-    except FileExistsError as error: raise ManagerError("management guard appeared during bootstrap") from error
-    if sha(guard)!=sha_b(data): raise ManagerError("management guard bootstrap hash mismatch")
+    if sha(root/"manager.guard")!=sha_b(data): raise ManagerError("management guard bootstrap hash mismatch")
 def lock_guard(handle):
     if os.name=="nt": msvcrt.locking(handle.fileno(),msvcrt.LK_NBLCK,1)
     else: fcntl.flock(handle.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -504,7 +522,38 @@ def manager_lease(workspace,transaction_id,ticket):
         handle.close()
 def release_manager_lock(workspace,transaction_id):
     if manager_lock_owner(workspace)!=transaction_id: raise ManagerError("manager lock ownership changed; preserve it")
-    p=ctl(workspace)/"manager.lock"; plain(p); p.unlink()
+    p=ctl(workspace)/"manager.lock"; plain(p)
+    for attempt in range(20):   # as in rename_new()
+        try: return p.unlink()
+        except PermissionError:
+            if os.name!="nt" or attempt==19: raise
+            time.sleep(.05)
+def update_running(workspace):
+    """True while another process holds the guard byte, so its transaction is live and not interrupted."""
+    guard=ctl(workspace)/"manager.guard"; plain(guard)
+    if not guard.is_file(): return False
+    with guard.open("r+b") as handle:
+        try: lock_guard(handle)
+        except OSError: return True
+        handle.seek(0); unlock_guard(handle); return False
+def nothing_to_undo(workspace,owner):
+    """The owner's transaction never began, or it had reached its end: only its lock is left."""
+    tx=ctl(workspace)/"transactions"/owner
+    if not tx.exists(): return True
+    try: return recorded_txstate(tx,workspace) in {"committed","rolled_back"}
+    except (ManagerError,OSError): return False
+def clear_orphan_lock(workspace):
+    """Remove the lock of an updater that died with nothing left to undo. A live owner holds the guard byte; an unfinished one is only ever rolled back."""
+    owner=manager_lock_owner(workspace)
+    if owner is None or not nothing_to_undo(workspace,owner): return False
+    guard=ctl(workspace)/"manager.guard"; plain(guard)
+    with guard.open("r+b") as handle:
+        try: lock_guard(handle)
+        except OSError: return False
+        try:
+            if manager_lock_owner(workspace)!=owner or not nothing_to_undo(workspace,owner): return False
+            release_manager_lock(workspace,owner); return True
+        finally: handle.seek(0); unlock_guard(handle)
 def txs(workspace):
     root=ctl(workspace)/"transactions"
     if not root.exists(): return []
@@ -747,7 +796,7 @@ def stage(target,tid,data,role,fail=False):
         if sha(p)!=expected: raise ManagerError("foreign transaction stage bytes")
     else:
         p.parent.mkdir(parents=True,exist_ok=True)
-        with p.open("xb") as h: h.write(data); h.flush(); os.fsync(h.fileno())
+        publish(p,data,pending_path(target,tid))
     if fail: raise ManagerError("test interruption after stage")
     for attempt in range(20):   # as tools/atomic_replace.py: Windows refuses while another program holds either file for an instant
         try: os.replace(p,target); break
@@ -755,10 +804,12 @@ def stage(target,tid,data,role,fail=False):
             if os.name!="nt" or attempt==19: raise
             time.sleep(.05)
     if sha(target)!=expected: raise ManagerError("target replacement hash mismatch")
+def pending_path(target,tid): return target.with_name(f".{target.name}.brain-pending-{tid}")
 def stage_path(target,tid,digest,role):
     p=target.with_name(f".{target.name}.brain-mgmt-{role}-{tid}-{digest[:20]}")
     plain(p); return p
 def remove_owned_stage(target,tid,digest,role):
+    pending_path(target,tid).unlink(missing_ok=True)   # ours by name, and never complete
     p=stage_path(target,tid,digest,role)
     if not p.exists(): return
     file(p,"transaction stage")
@@ -863,11 +914,12 @@ def plan(mode,workspace,vault_arg,name_arg,proof_path=None,held_lock_owner=None,
 def begin(workspace,p,transaction_id):
     root=ctl(workspace)
     if root.exists() and not root.is_dir(): raise ManagerError("management control path is not directory")
-    root.mkdir(exist_ok=True); (root/"transactions").mkdir(exist_ok=True); tx=root/"transactions"/transaction_id; tx.mkdir(); (tx/"backups").mkdir(); (tx/"checkpoints").mkdir()
+    root.mkdir(exist_ok=True); (root/"transactions").mkdir(exist_ok=True); tx=root/"transactions"/transaction_id
+    fresh=root/("begin-"+transaction_id); fresh.mkdir(); (fresh/"backups").mkdir(); (fresh/"checkpoints").mkdir()   # moved into place with its intent and first checkpoint
     runtime_hashes=p.get("candidate_runtime_hashes")
     if not isinstance(runtime_hashes,dict): raise ManagerError("plan lacks candidate runtime inventory")
-    acts=[{"path":x["path"],"action":x["action"],"prior_sha256":x["actual_sha256"],"expected_sha256":x["expected_sha256"],"prior_exists":x["actual_sha256"] is not None,"file_role":x["file_role"]} for x in p["actions"]]
-    i={"schema":TX_SCHEMA,"transaction_id":tx.name,"mode":p["mode"],"workspace":p["workspace_identity"],"plan_hash":p["plan_hash"],"package_binding":p["package_binding"],"candidate_runtime_hashes":dict(sorted(runtime_hashes.items())),"vault":p["vault"],"adoption_resolution":p.get("adoption_resolution"),"update_resolution":p.get("update_resolution"),"actions":acts}; ih=write_new(tx/"intent.json",i); states={x["path"]:"pending" for x in acts}; write_new(tx/"checkpoints"/"000001.json",{"schema":CP_SCHEMA,"transaction_id":tx.name,"intent_sha256":ih,"sequence":1,"previous_checkpoint_sha256":"","state":"intent","actions":states}); return tx,i,ih,states
+    acts=[{"path":x["path"],"action":x["action"],"prior_sha256":x["actual_sha256"],"expected_sha256":x["expected_sha256"],"prior_exists":x["actual_sha256"] is not None,"file_role":x["file_role"]} for x in sorted(p["actions"],key=lambda x:{"add":0,"remove":2}.get(x["action"],1))]   # new files first, removals last: a killed update still leaves an updater whose modules all exist
+    i={"schema":TX_SCHEMA,"transaction_id":tx.name,"mode":p["mode"],"workspace":p["workspace_identity"],"plan_hash":p["plan_hash"],"package_binding":p["package_binding"],"candidate_runtime_hashes":dict(sorted(runtime_hashes.items())),"vault":p["vault"],"adoption_resolution":p.get("adoption_resolution"),"update_resolution":p.get("update_resolution"),"actions":acts}; ih=write_new(fresh/"intent.json",i); states={x["path"]:"pending" for x in acts}; write_new(fresh/"checkpoints"/"000001.json",{"schema":CP_SCHEMA,"transaction_id":tx.name,"intent_sha256":ih,"sequence":1,"previous_checkpoint_sha256":"","state":"intent","actions":states}); rename_new(fresh,tx); return tx,i,ih,states
 def apply(p,expected,proof_path=None,interrupt="",adoption_resolution_path=None,update_resolution_path=None):
     if p.get("status")!="planned" or p.get("plan_hash")!=expected: raise ManagerError("blocked or changed plan cannot apply")
     workspace=Path(p["workspace"]).absolute(); fresh=plan(p["mode"],workspace,p["vault"],p["display_name"],proof_path,adoption_resolution_path=adoption_resolution_path,update_resolution_path=update_resolution_path)
@@ -889,7 +941,7 @@ def apply(p,expected,proof_path=None,interrupt="",adoption_resolution_path=None,
             if r["action"] in {"replace","remove"}:
                 src=child(workspace,r["path"]); b=child(tx/"backups",r["path"]); b.parent.mkdir(parents=True,exist_ok=True)
                 if not src.is_file() or sha(src)!=r["prior_sha256"]: raise ManagerError("target changed before backup")
-                with src.open("rb") as a,b.open("xb") as z: shutil.copyfileobj(a,z); z.flush(); os.fsync(z.fileno())
+                publish(b,src.read_bytes(),tx/"backup.pending")
                 if sha(b)!=r["prior_sha256"]: raise ManagerError("backup mismatch")
                 states[r["path"]]="prepared"
         cp(tx,workspace,ih,"prepared",states)
@@ -932,13 +984,19 @@ def rollback(workspace,tid,interrupt=""):
     # owner record has been released.  A foreign owner was rejected by the
     # admission above and can never be bypassed by this fast path.
     if existing_owner is None and txstate(tx,workspace)=="rolled_back": return {"status":"already_rolled_back","transaction_id":tid}
-    release=True
+    release=True; begun=existing_owner==tid   # a lock taken only for this call is given back when nothing was changed
     with manager_lease(workspace,tid,ticket):
       try:
         i,ih,records=authenticate_transaction(tx,workspace,current_package=False); latest=records[-1][0]; states=dict(latest["actions"])
+        if latest["state"]=="committed": begun=False
         gate=writer(workspace,i["vault"])
         if gate["status"]=="blocked": raise ManagerError("writer or research assessment blocks rollback")
         if latest["state"]=="rolled_back": return {"status":"already_rolled_back","transaction_id":tid}
+        for r in i["actions"]:   # all targets first: a rollback is whole or does not start
+          if r["action"] in {"keep","keep_host"}: continue
+          p=child(workspace,r["path"]); now=sha(p) if p.is_file() else None
+          if now not in {r["prior_sha256"],r["expected_sha256"]} or (now is None and p.exists()): raise ManagerError("this update cannot be rolled back, because a file it wrote has changed since: "+r["path"])
+        begun=True
         if latest["state"]!="rolling_back": cp(tx,workspace,ih,"rolling_back",states)
         restored=already=0
         for r in reversed(i["actions"]):
@@ -962,7 +1020,7 @@ def rollback(workspace,tid,interrupt=""):
           if prior: remove_owned_stage(p,tid,prior,"restore")
         cp(tx,workspace,ih,"rolled_back",states); return {"status":"rolled_back","transaction_id":tid,"restored":restored,"already_restored":already}
       except BaseException:
-        release=False
+        release=not begun
         raise
       finally:
         if release: release_manager_lock(workspace,tid)

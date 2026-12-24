@@ -186,7 +186,7 @@ def skill_entry_payloads(profile: str) -> dict[str, bytes]:
         "resume": "保留同一工作身份與已合格成果；先讀 context，不猜舊聊天內容。已入庫而尚未製圖的來源可接續同一來源補圖，不重開入庫。",
         "fix": "一般修復先用工作編號執行 `tools/brain.py rail inspect --job-id <JOB_ID>`，再只按工作單列出的正式修復路徑處理；例：`$brain-fix INGEST-123 的閱讀頁打不開，請修復` 不得轉為補圖。補製資訊圖一律使用 `brain-infographic`，不作全庫整理或產品重設計。",
         "research": "先讀 docs/研究主題操作.md，再列出或選定主題；使用者指明主題或工作時，先用唯讀的 `tools/brain.py research resolve --topic-ref <主題>` 核對身分及待續工作，不自行猜測；PUBLIC 只可按使用者直接要求建立或接續 manual_research，不能建立排程。",
-        "update": "只可用 `tools/brain_update.py` 的正式更新流程。使用者要求 `brain-update` 時，先以 `--workspace <workspace> --check` 讀回候選與計畫；狀態是 `checked` 才以同一工作區執行 `--apply`。只接受正式 GitHub `Adamchanadam/creative-second-brain` 發布來源，不用 npm；衝突、未完成交易或 recovery 一律保留現場並回報，不能自動接受 resolution。更新只處理受管 runtime 與入口，絕不觸碰私人 vault、個人設定或既有全域舊 skill。",
+        "update": "只可用 `tools/brain_update.py` 的正式更新流程。使用者要求 `brain-update` 時，先以 `--workspace <workspace> --check` 讀回候選與計畫；狀態是 `checked` 才以同一工作區執行 `--apply`。更新可能需時數分鐘，要給足執行時限，不可中途終止；完成前不要入庫。它會先確認沒有入庫正在進行，再請本機閱讀服務退出（進行中的背景孕育會停止，可稍後重試），換檔後逐項核對；核對不通過會自動回到原來版本。閱讀服務不會自動重開，下次開啟時以新程式重建頁面。只接受正式 GitHub `Adamchanadam/creative-second-brain` 發布來源，不用 npm。按結果處理：`blocked` 沒有改動任何程式檔，照 `reason` 說明；若只因近期有未完成的入庫工作，先問使用者是否仍在處理，確認沒有才加 `--fresh-job-minutes 0` 重試。`update_rolled_back` 是新版本未能通過核對而已自動還原，要說明是哪一項及原因。`interrupted`、`postcommit_verification_failed` 或 `verification_failed` 附有 `recovery_argv` 時，待所述原因消除後原樣執行該命令還原，再回報。檔案衝突一律保留現場並回報，不能自動接受 resolution。更新只處理受管 runtime 與入口，絕不觸碰私人 vault、個人設定或既有全域舊 skill。",
     }
     entries = {}
     for key, name in skill_names.items():

@@ -4,12 +4,17 @@ from __future__ import annotations
 import html
 import importlib.util
 import json
+import os
 import re
 import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+try:
+    from .atomic_replace import atomic_replace
+except ImportError:
+    from atomic_replace import atomic_replace  # type: ignore
 try:
     from .knowledge_direction import compute_direction
 except ImportError:
@@ -177,5 +182,10 @@ def render(*, runtime: Path, workspace: Path, vault_rel: str, display_name: str,
         entries=entries,
     )
     destination = workspace / "index.html"
-    destination.write_text(page, encoding="utf-8", newline="\n")
+    pending = workspace / f"index.html.{os.getpid()}.tmp"  # a page being served or opened at this moment is never half written
+    try:
+        pending.write_text(page, encoding="utf-8", newline="\n")
+        atomic_replace(pending, destination)
+    finally:
+        pending.unlink(missing_ok=True)
     return destination

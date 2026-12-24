@@ -73,7 +73,7 @@ AI 只產生 KP JSON。Markdown、YAML、registry rows、outcome HTML 與讀者�
 - 正常路徑每頁只生成一次；第二次不是自動重試，只可在鎖定內容錯誤、關鍵內容遺漏、語義矛盾、內部流程污染、嚴重裁切或 footer 缺失時，保存圖片讀回證據；使用者授權邊界只見 `docs/資訊圖生成規格.md` 第 10 節。樣式、走位、對齊、間距、比例、方向或其他不影響理解的視覺微差只記錄，不阻塞交付，也不得觸發重生。
 - v2 的可執行入口依次為 `compile-infographics`、`imagegen-authorize`、Codex imagegen 以鎖定 prompt 生成一張 PNG、圖片語義讀回及 `imagegen-complete`。action 必須鎖定 `model="gpt-image-2"`、目標畫布 `1024x1536`、品質方向 `high`、expected asset path 及一個 action 只生成一張；本專案不使用 OpenAI API/SDK worker，也不保存 OpenAI 請求編號作為完成條件。正式寫入前發現嚴重內容錯誤／遺漏時，必須用綁定該 PNG SHA-256、prompt SHA-256、失敗代碼、受影響鎖定文字、實際問題及讀者影響的獨立圖片讀回執行 `imagegen-invalidate`；唯一一次 `blocking_repair` 的使用者授權邊界只見 `docs/資訊圖生成規格.md` 第 10 節，普通文字聲稱不能取得修復資格。生成 response 同樣必須附上 Codex imagegen runtime evidence 及綁定實際 PNG 與 prompt 雜湊的 `semantic_readback`，逐項列出實際可見文字及非預期文字。每頁的 compiled-plan hash、prompt hash、asset path、attempt、失敗原因、provider/model、generation request、PNG hash、視覺 QC 及讀回證據都寫入 package-local `imagegen_attempts.json`。`project` 必須拒絕缺帳本、帳本與 KP 不符、一般審美重試、無嚴重內容證據的 repair、已通過頁重生及第三次生成；最終 completion receipt 亦要綁定帳本路徑與 hash。
 - 已完成 package 需要修正資訊圖時，只可用 `prepare-infographic-revision` 建立新的 revision KP、資產 slug 及 attempt ledger，再走完整正式路徑。revision 完成後新增 `infographic_current.json` 指向目前版本；原 completion receipt 與原 PNG 逐 byte 保持不變，舊 package 讀回 `superseded_by`。未完成 package 的 `--recover-incomplete` 只可處理明確的 exhausted failed page，且 recovery plan 必須以 `locked_scope` 綁定 canonical source hash、頁數及順序、每頁共享 title/footer，並與既有 ingest execution scope 的來源 metadata 相同。沒有 completion receipt、沒有 pending action、所有該等 shared binding 都未漂移時，已 accepted 的兄弟頁保留原 PNG、prompt、receipt、attempt、job identity 及 first accepted time；只可重開 failed page。此機制不得帶 `source_anchors` 或任何 locked copy/source 變更；要修改來源、copy 或 anchors 必須使用另一條正式 revision 路徑。任一 shared binding 不同即拒絕逐頁 recovery，不能靜默重生整套。此準備步不會生成圖片，正常 initial + 一次 blocking repair 限額不會自動增加。
-- 正常來源的生圖授權按資訊圖規格第 10 節判斷；缺少能力或授權時保留 `awaiting_imagegen` checkpoint，明示 `blocked / authorization_missing`，工作單的下一步動作停在 `authorize_initial_image`，不可假稱完成。本可攜包不自行建立背景排程；執行中的 agent 應沿同一工作完成或留下可恢復阻塞。
+- 正常來源的生圖授權按資訊圖規格第 10 節判斷；缺少能力或授權時保留 `awaiting_imagegen` checkpoint，工作單的下一步動作停在 `authorize_initial_image`，不可假稱完成。本可攜包不自行建立背景排程；執行中的 agent 應沿同一工作完成或留下可恢復阻塞。
 
 ## 6. Worker、checkpoint 與完成
 
@@ -108,20 +108,6 @@ python -B tools/brain.py rail apply-content-revision --job-id <原job> --revisio
 ```text
 python -B tools/brain.py rail prepare-infographic-recovery --job-id <補圖子job> --evidence-transaction <transaction.json> --authorization "<已批准範圍>" --reason "<本次原因>"
 ```
-
-目前修訂候選由既有 semantic maintenance owner 只讀該來源的現行 APP 生成，保存於同 transaction 資料夾，綁目前修訂、原 completion 身份及 APP hash；不覆寫原 `candidate_receipts/new_content_candidates.json`。已完成但缺這份派生證據的交易，可用同 apply 補存並如實回報寫入；再次 apply 為零寫入。completed 的 `inspect`／重交同來源只讀已驗證的目前候選；目前證據缺失或不符便停止，不退回歷史快照。候選與本輪修訂耗時不等於原次或新入庫速度，原 `over_target` 保留。
-
-純內容修訂沿用原 job 和唯一 writer，不重建入庫工作。先以目前語義 schema 提交候選；`prepare-content-revision` 只在原 package 的 `completion_revision_evidence/` 保存候選、前後 bytes、交易與審閱範本，不寫正式 Vault。獨立目前來源審閱須接受所有改動的精確 hash，才可 apply；歷史原收據、來源身份、canonical／raw capture、KP IDs／順序、圖片及原接單／耗時保留。可修 KP／slice、來源與 APP 的分析投影、source-local relations 及有證據的派生概念；概念失效、共享節點和手寫保護只依 [語義索引 §7](Obsidian語義索引與關聯圖落地方案.md#7-maps設定與安全)。
-
-正式入口如下；所有檔案參數均為工作區相對路徑，`--authorization` 保存已有的具體授權，不自行產生授權：
-
-```text
-python -B tools/brain.py rail prepare-content-revision --job-id <原job> --response-file <候選.json> --authorization "<已批准範圍>" --reason "<本次原因>"
-python -B tools/brain.py rail apply-content-revision --job-id <原job> --revision-file <transaction.json> --review-file <已接受審閱.json> --dry-run
-python -B tools/brain.py rail apply-content-revision --job-id <原job> --revision-file <transaction.json> --review-file <已接受審閱.json>
-```
-
-中斷後只續同一 transaction、候選與審閱。正式目標須仍是已審核的 before／after bytes，否則零寫入停止；正文保護只容許生成 Markdown 的 CRLF→LF 讀回差異，改字、空白改動與 BOM 增刪仍拒絕。已 activated 但 HTML 尚未發布時，由既有 outcome owner 核對同身份、目前內容及 projection chain，恢復同一候選，不建立第二個成果頁帳本。原收據及受保護輸入不因恢復而改 hash。
 
 目前修訂候選由既有 semantic maintenance owner 只讀該來源的現行 APP 生成，保存於同 transaction 資料夾，綁目前修訂、原 completion 身份及 APP hash；不覆寫原 `candidate_receipts/new_content_candidates.json`。已完成但缺這份派生證據的交易，可用同 apply 補存並如實回報寫入；再次 apply 為零寫入。completed 的 `inspect`／重交同來源只讀已驗證的目前候選；目前證據缺失或不符便停止，不退回歷史快照。候選與本輪修訂耗時不等於原次或新入庫速度，原 `over_target` 保留。
 
@@ -232,7 +218,7 @@ python -B tools/brain.py rail attach-source-image --source-id <已完成來源> 
       - `concept_relation_missing`：`supports` 或 `extends` 的連結缺 `concept_relation`，或 `distinct` 缺 `concept_relation_reason`。`concept_relation_name_mismatch`：`same_concept` 但該 KP 的 `reusable_concept` 不是 `reusable`，或其 `name` 與目標 KP 所屬概念名不完全相同；目標是 `kind: kp` 的候選（尚未歸入概念，沒有概念名可對）卻填 `same_concept`，也用此碼，修正方向是改填 `distinct`。
       - `has_insight_without_cross_source`：application 為 `has_insight` 卻沒有本次通過驗證的跨來源關係，改用 `needs_context`。只套用於 compact 新計劃；writer 的 `compounding_metadata_issues` 以同一函式再核對。
    5. 寫入：驗證過的 `cross_links` 以 `scope: cross_source` 寫入 `_registry/relations.jsonl`，沿用既有欄位並增 `target_source_id`、`insight`、`job_id`；`relation` 填詞表值，`evidence` 為新方原文，`relation_id = "rel:" + sha256(source_kp_uid|target_kp_uid|relation)`。只有這條路徑可放寬「只限同源」；writer 另核對新方引文可在來源定位，且目標 KP 仍是 linked 並不屬本來源，否則寫入前停止。同一 `relation_id` 內容相同不重寫；已 `superseded`／`withdrawn` 的行不因重播復活；內容修訂會把沒有再交的跨來源行一併標 `superseded`。`understanding_delta` 連同 `concept_name`、`job_id` 寫入新 KP 在 `_registry/knowledge_points.jsonl` 的行。
-   6. 程式能強制的是結構、詞表、目標真實且在候選內、不可自連、證據可定位、`insight` 不只改寫或套話、`same_concept` 的名稱完全相同、可重跑與已撤回的關係不復活（唯一定義，語義索引的入庫與回填段落引用此項）；洞見是否有價值、兩個概念是否真的同一個，程式無法逐條證明，只能抽查，抽查結果不由程式聲稱。
+   6. 程式能強制的是結構、詞表、目標真實且在候選內、不可自連、證據可定位、`insight` 不只改寫或套話、`same_concept` 的名稱完全相同、可重跑與已撤回的關係不復活（唯一定義，語義索引的入庫段落引用此項）；洞見是否有價值、兩個概念是否真的同一個，程式無法逐條證明，只能抽查，抽查結果不由程式聲稱。
    7. 計劃鎖定：KP 帶 `prior_knowledge` 時，`knowledge_execution_scope` 與 `ingest_plan_scope` 的 `semantic_content_sha256` 另含該物件；不帶此欄位的舊 KP 雜湊不變。圖面修訂的語義雜湊 `revision_semantic_content_sha256` 不納入：修訂計劃只能改圖面、覆蓋與來源補充，複製自父 KP 的 `prior_knowledge` 不會漂移，納入只會令已保存的修訂 origin 雜湊失效。
    8. 入庫回報（欄位的唯一規則位置）：`submit-plan` 在有舊知識候選時把候選數、過門檻數、必須交代數，以及該計劃可重用概念名中「當時已存在於 vault 的名稱」記在 job 的 `prior_knowledge_offer`（`candidates_offered`、`above_threshold`、`must_decide`、`existing_concept_names`；check-plan 不記）。完成收據與 `execution` 同層帶 `prior_knowledge_effect`，入庫指令的完成輸出同帶此欄位；只含計數與逐條連結，不含來源全文。沒有候選為 `{"status": "no_prior_candidates"}`；否則為 `status`（`candidates_reviewed`）、`decision`、`candidates_offered`、`above_threshold`（過門檻個數，意義不變）、`must_decide`（必須交代個數；新 job 恆等於 `candidates_offered`；沒有此欄的舊 job 讀作 0）、`not_linked`（`not_linked` 項數）、`relation_counts`（詞表六值各一個數）、`new_concepts`、`merged_concepts`（名稱在 `existing_concept_names` 內的可重用概念名為併入既有概念，其餘為新概念；沒有 `existing_concept_names` 的舊 job 退回「帶 `understanding_delta`」計算）、`check_plan_rounds`、`submit_plan_attempts`（job 內 `submit_plan` 事件數）、`links[]`（`relation_type`、`insight`、`target_source_id`）。`check_plan_rounds` 是被接受的提交之前 check-plan 的執行次數：check-plan 不寫 job、事件、成果包或 vault，只在計劃未鎖定時於 `work_order/check_attempts.jsonl` 追加一行診斷記錄（時間、結果、錯誤碼），`submit-plan` 把累計摘要記入其 `submit_plan` 事件的 `check_attempts`；`execution.knowledge_and_plan_breakdown` 同帶 `check_plan_rounds`、`failed_check_plan_rounds` 與 `check_error_codes`（錯誤碼＝錯誤訊息冒號前的代碼）。此記錄之前的舊 job 為 `not_recorded`。成果頁的讀者區塊見 [成果頁索引資料層設計 §2](成果頁索引資料層設計.md#2-來源成果頁)。
 

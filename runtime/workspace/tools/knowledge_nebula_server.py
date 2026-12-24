@@ -38,7 +38,7 @@ from reader_service_lease import ReaderLease
 # Retry an unanswered guard without waiting for the input to change.
 GUARD_RETRY_SECONDS = 30
 
-SERVICE_GENERATION = "knowledge-nebula-server-v9"
+SERVICE_GENERATION = "knowledge-nebula-server-v10"
 PREFERENCE_SCHEMA = "knowledge_nebula_preferences_v1"
 DEFAULT_PREFERENCES = {"schema": PREFERENCE_SCHEMA, "palette": "violet", "reduced_motion": False, "entrance_enabled": True}
 PALETTE_IDS = {"violet", "aurora", "rose", "amber"}
