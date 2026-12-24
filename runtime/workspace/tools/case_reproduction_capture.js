@@ -117,7 +117,7 @@ function globalNodeModules() {
     return path.join(process.env.APPDATA, 'npm', 'node_modules');
   }
   try {
-    return childProcess.execFileSync('npm', ['root', '-g'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return childProcess.execFileSync('npm', ['root', '-g'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
   } catch { return ''; }
 }
 
@@ -178,7 +178,7 @@ function lockedPlaywrightForCheck() {
 
 function browserVersion(executable) {
   try {
-    return childProcess.execFileSync(executable, ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return childProcess.execFileSync(executable, ['--version'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
   } catch { return 'unavailable'; }
 }
 

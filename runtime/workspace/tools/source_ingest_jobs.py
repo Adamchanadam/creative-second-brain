@@ -224,7 +224,7 @@ def main() -> int:
     ), help="Explicitly request the sole failed-page gpt-image-2 repair; normal runs must omit this.")
     run_one.add_argument("--completion-report-out", type=Path, required=True)
     run_one.add_argument("--vault", type=Path, default=None, help="vault folder; defaults to (and in an installed workspace must equal) the workspace's configured vault")
-    run_one.add_argument("--max-kp", type=int, default=6)
+    run_one.add_argument("--max-kp", type=int, default=None, help="Diagnostic limit; by default every reviewed knowledge point is written.")
     run_one.add_argument("--now", help="UTC ISO timestamp for deterministic tests.")
     run_one.add_argument("--json", action="store_true")
 
@@ -1374,7 +1374,7 @@ def validate_reviewed_slice(source_slice: Path) -> dict[str, object]:
             parse_slice,
             slice_enum_violations,
         )
-    data = parse_slice(source_slice, max_kp=6)
+    data = parse_slice(source_slice)
     content_issues = [
         str(item.get("message") or item.get("field"))
         for item in slice_enum_violations(data)
@@ -1407,7 +1407,7 @@ def validate_reviewed_slice(source_slice: Path) -> dict[str, object]:
 
 
 def run_pipeline_json(root: Path, command: list[str]) -> dict[str, object]:
-    run = subprocess.run(command, cwd=root, text=True, capture_output=True, check=False)
+    run = subprocess.run(command, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=root, text=True, capture_output=True, check=False)
     try:
         payload = json.loads(run.stdout)
     except json.JSONDecodeError as exc:
@@ -1466,7 +1466,7 @@ def complete_gpt_imagegen_action(root: Path, source_slice: Path, response_file: 
         "--response-file", str(response_file.relative_to(root)),
         "--json",
     ]
-    run = subprocess.run(command, cwd=root, text=True, capture_output=True, check=False)
+    run = subprocess.run(command, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=root, text=True, capture_output=True, check=False)
     try:
         payload = json.loads(run.stdout)
     except json.JSONDecodeError as exc:
@@ -1480,7 +1480,7 @@ def run_source_local_ingest(
     root: Path,
     source_slice: Path,
     vault: Path,
-    max_kp: int,
+    max_kp: int | None,
     job_id: str,
     job_root: Path,
     report_path: Path,
@@ -1492,14 +1492,14 @@ def run_source_local_ingest(
         "ingest",
         "--source-slice", str(source_slice.relative_to(root)),
         "--vault", str(vault.relative_to(root)),
-        "--max-kp", str(max_kp),
+        *(["--max-kp", str(max_kp)] if max_kp is not None else []),
         "--write",
         "--source-ingest-job-id", job_id,
         "--source-ingest-job-root", str(job_root.relative_to(root)),
         "--completion-report-out", str(report_path.relative_to(root)),
         "--json",
     ]
-    run = subprocess.run(command, cwd=root, text=True, capture_output=True, check=False)
+    run = subprocess.run(command, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=root, text=True, capture_output=True, check=False)
     try:
         payload = json.loads(run.stdout)
     except json.JSONDecodeError as exc:

@@ -66,8 +66,11 @@ def build(release: Path, output: Path, *, replace_existing: bool = False) -> dic
 
     prefix = f"releases/{version}/"
     guide = guide_path.read_text(encoding="utf-8")
+    package_pattern = re.compile(r'(?<![\w./~-])' + re.escape(f"{PACKAGE}/"))
+    guide, package_rewrites = package_pattern.subn(lambda match: prefix + match.group(), guide)
+    if not package_rewrites:
+        raise ValueError("release guide rewrite target is missing: " + f"{PACKAGE}/")
     replacements = {
-        f"{PACKAGE}/": prefix + f"{PACKAGE}/",
         f'href="{archive}"': f'href="{prefix}{archive}"',
         'href="SHA256SUMS.txt"': f'href="{prefix}SHA256SUMS.txt"',
     }

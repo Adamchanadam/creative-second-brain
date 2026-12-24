@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import importlib.util
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -69,6 +70,27 @@ def python_sources() -> list[Path]:
     return sorted(paths)
 
 
+def missing_window_flags(source: str, name: str = "<source>") -> list[str]:
+    tree = ast.parse(source, name)
+    aliases = {"subprocess"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            aliases.update(item.asname or item.name for item in node.names if item.name == "subprocess")
+    methods = {"run", "Popen", "call", "check_call", "check_output"}
+    violations = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == "subprocess":
+            if any(item.name in methods for item in node.names):
+                violations.append(f"{name}:{node.lineno}: direct subprocess import")
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute) or not isinstance(node.func.value, ast.Name):
+            continue
+        owner, method = node.func.value.id, node.func.attr
+        if ((owner in aliases and method in methods and not any(k.arg in ("creationflags", None) for k in node.keywords))
+                or (owner == "os" and method in {"system", "popen"})):
+            violations.append(f"{name}:{node.lineno}: {owner}.{method}")
+    return violations
+
+
 def load(name: str, path: Path):
     if str(path.parent) not in sys.path:
         sys.path.insert(0, str(path.parent))
@@ -80,6 +102,27 @@ def load(name: str, path: Path):
 
 
 class WindowsNoConsoleWindowTests(unittest.TestCase):
+    def test_all_child_process_calls_set_window_flags(self):
+        violations = []
+        for path in python_sources():
+            violations.extend(missing_window_flags(path.read_text(encoding="utf-8"), str(path)))
+        self.assertEqual(violations, [])
+
+    def test_window_flag_guard_self_check(self):
+        for source in ('subprocess.run(["x"])', 'subprocess.Popen(a, cwd=b)', 'os.system("x")',
+                       'import subprocess as sp\nsp.run(["x"])', 'from subprocess import run'):
+            with self.subTest(source=source):
+                self.assertTrue(missing_window_flags(source))
+        for source in ('subprocess.run(a, creationflags=f)', 'subprocess.Popen(a, **options)'):
+            self.assertEqual(missing_window_flags(source), [])
+
+    def test_javascript_exec_file_calls_hide_windows(self):
+        source = (TOOLS / "case_reproduction_capture.js").read_text(encoding="utf-8")
+        calls = re.findall(r"childProcess\.execFileSync\([^\n]+", source)
+        self.assertEqual(len(calls), 2)
+        for call in calls:
+            self.assertRegex(call, r"windowsHide\s*:\s*true")
+
     def test_static_guard_rejects_detached_process_and_its_bit(self):
         for path in python_sources():
             with self.subTest(path=path):

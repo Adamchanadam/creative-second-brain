@@ -78,7 +78,7 @@ def check(workspace: Path | None = None) -> dict:
             if actual != expected:
                 errors.append(f"{distribution}: requires {expected}, found {actual}")
             if distribution == "yt-dlp":
-                cli = subprocess.run([sys.executable, "-m", "yt_dlp", "--version"], text=True,
+                cli = subprocess.run([sys.executable, "-m", "yt_dlp", "--version"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), text=True,
                                      encoding="utf-8", errors="replace", capture_output=True, timeout=15)
                 module_version = str(module.version.__version__)
                 if cli.returncode != 0 or cli.stdout.strip() != module_version:
@@ -99,7 +99,7 @@ def check(workspace: Path | None = None) -> dict:
     capture_tool = browser_tools / "case_reproduction_capture.js"
     if node and (browser_tools / "node_modules" / "playwright" / "package.json").is_file() and capture_tool.is_file():
         try:
-            probe = subprocess.run([node, str(capture_tool), "--check"], cwd=browser_tools, text=True,
+            probe = subprocess.run([node, str(capture_tool), "--check"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=browser_tools, text=True,
                                    encoding="utf-8", errors="replace", capture_output=True, timeout=30)
             browser_ready = probe.returncode == 0
             if not browser_ready:

@@ -91,7 +91,7 @@
       "menu_label": "思考並保存"
     },
     "grow": {
-      "entry": "<workspace>/tools/brain.py ask prepare --question <探索問題>",
+      "entry": "<workspace>/tools/brain.py think prepare --question <探索問題>",
       "writes": [
         "only after the selected source passes the formal rail"
       ],

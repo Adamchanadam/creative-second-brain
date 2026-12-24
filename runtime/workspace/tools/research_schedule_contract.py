@@ -79,7 +79,7 @@ def detect_host_timezone_id() -> str | None:
     if os.name != "nt":
         return None
     try:
-        result = subprocess.run(["tzutil", "/g"], check=False, capture_output=True, text=True, encoding="utf-8", timeout=5)
+        result = subprocess.run(["tzutil", "/g"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), check=False, capture_output=True, text=True, encoding="utf-8", timeout=5)
     except (OSError, subprocess.SubprocessError):
         return None
     return result.stdout.strip() if result.returncode == 0 and result.stdout.strip() else None

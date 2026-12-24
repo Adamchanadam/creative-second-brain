@@ -327,7 +327,7 @@ def main() -> int:
     ingest = subparsers.add_parser("ingest", help="Run a source-local adapter write/readback and incremental outcome update.")
     ingest.add_argument("--source-slice", type=Path, required=True)
     ingest.add_argument("--vault", type=Path, default=None, help="vault folder; defaults to this workspace's configured vault")
-    ingest.add_argument("--max-kp", type=int, default=6)
+    ingest.add_argument("--max-kp", type=int, default=None, help="Diagnostic limit; by default every reviewed knowledge point is written.")
     ingest.add_argument("--write", action="store_true")
     ingest.add_argument(
         "--full-vault-qc",
@@ -1805,7 +1805,7 @@ def imagegen_invalidate_command(root: Path, args: argparse.Namespace) -> int:
 
 def run_infographic_visual_qc(image: Path) -> dict[str, object]:
     completed = subprocess.run(
-        [sys.executable, str(INFOGRAPHIC_VISUAL_QC), "--image", str(image), "--json"],
+        [sys.executable, str(INFOGRAPHIC_VISUAL_QC), "--image", str(image), "--json"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         cwd=REPO_ROOT,
         text=True,
         capture_output=True,
@@ -4501,7 +4501,7 @@ def infographic_field(block: str, label: str) -> str:
     return match.group(1).strip() if match else ""
 
 
-def run_adapter(root: Path, source_slice: Path, vault: Path, max_kp: int, *extra: str) -> subprocess.CompletedProcess[str]:
+def run_adapter(root: Path, source_slice: Path, vault: Path, max_kp: int | None, *extra: str) -> subprocess.CompletedProcess[str]:
     command = [
         sys.executable,
         str(ADAPTER),
@@ -4509,11 +4509,10 @@ def run_adapter(root: Path, source_slice: Path, vault: Path, max_kp: int, *extra
         str(source_slice.relative_to(root)),
         "--vault",
         str(vault.relative_to(root)),
-        "--max-kp",
-        str(max_kp),
+        *(["--max-kp", str(max_kp)] if max_kp is not None else []),
         *extra,
     ]
-    return subprocess.run(command, cwd=root, text=True, capture_output=True)
+    return subprocess.run(command, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=root, text=True, capture_output=True)
 
 
 def run_outcome_generator(root: Path, vault: Path, source_id: str) -> subprocess.CompletedProcess[str]:
@@ -4530,7 +4529,7 @@ def run_outcome_generator(root: Path, vault: Path, source_id: str) -> subprocess
         source_id,
         "--json",
     ]
-    return subprocess.run(command, cwd=root, text=True, capture_output=True)
+    return subprocess.run(command, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=root, text=True, capture_output=True)
 
 
 def run_duplicate_review(root: Path, vault: Path) -> subprocess.CompletedProcess[str]:
@@ -4542,7 +4541,7 @@ def run_duplicate_review(root: Path, vault: Path) -> subprocess.CompletedProcess
         "--duplicate-review",
         "--json",
     ]
-    return subprocess.run(command, cwd=root, text=True, capture_output=True)
+    return subprocess.run(command, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=root, text=True, capture_output=True)
 
 
 def parse_json_stdout(result: subprocess.CompletedProcess[str], label: str) -> dict[str, object]:

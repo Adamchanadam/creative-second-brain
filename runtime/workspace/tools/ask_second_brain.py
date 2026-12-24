@@ -205,6 +205,9 @@ def prepare(
     paths.extend(item["path"] for item in graph.get("matched_idea_notes", []) if item.get("type") == "tension")
     paths.extend(optional_knowledge_point_paths)
     paths.extend(graph_paths[1:])
+    required_set = set(required_paths)
+    # A required note the selector could not find is named in missing_materials, never in must_read.
+    unreadable_required = [f"{candidate.get('source_id') or 'unknown source'}: {name}" for candidate in materials["candidates"] for name in candidate.get("missing_materials") or [] if name.startswith(("source_note", "application_note"))]
     evidence, gaps = [], list(graph.get("missing_or_weak_links", []))
     gaps.extend(materials.get("blocked_reasons", []))
     if over_capacity:
@@ -225,6 +228,8 @@ def prepare(
             body = path.read_text(encoding="utf-8-sig")
         except (ValueError, OSError) as exc:
             gaps.append({"path": relative, "reason": str(exc)})
+            if relative in required_set:
+                unreadable_required.append(relative)
             continue
         relative_path = path.relative_to(vault).as_posix()
         projected = body
@@ -237,7 +242,9 @@ def prepare(
         if projected != body:
             item.update({"source_sha256": digest(body), "projection": PACKET_PROJECTION})
         evidence.append(item)
-    deferred_required = [path for path in deferred if path in set(required_paths)]
+    deferred_required = [path for path in deferred if path in required_set]
+    if unreadable_required:
+        gaps.append({"reason": "required_source_bundle_unreadable", "message": "必要材料缺失或讀不到；不可用部分材料作答。請先修正這些筆記或明示選定其他來源，再重新 prepare。", "paths": unreadable_required})
     if deferred_required:
         gaps.append({"reason": "required_source_bundle_incomplete", "message": "必要來源包超出可讀上限；不可用部分材料作答。請收窄問題或明示選定來源後重新 prepare。", "paths": deferred_required})
     # Preserve typed edges rather than inventing topical recommendations.
@@ -249,7 +256,7 @@ def prepare(
             for title in seed.links_by_section.get(relation, []):
                 if title in concepts:
                     adjacent.append({"from": seed.title, "relation": relation, "title": title, "path": concepts[title].rel_path, "status": "candidate_only"})
-    status = "insufficient_evidence" if not evidence else "needs_review" if deferred_required else "context_ready"
+    status = "needs_review" if deferred_required or unreadable_required else "insufficient_evidence" if not evidence else "context_ready"
     return {"schema_version": SCHEMA, "session_id": f"ASK-{uuid4().hex}", "status": status, "question": question.strip(), "query_expansions": received_expansions, "expansion_decision": expansion_decision or {"mode": "not_recorded"}, "vault": str(vault), "evidence": evidence, "deferred_paths": deferred, "required_paths": required_paths, "deferred_required_paths": deferred_required, "local_explorations": adjacent, "established_tensions": tensions, "established_tensions_omitted": tension_set["omitted"], "established_tensions_over_capacity": over_capacity, "gaps": gaps, "source_candidates": materials["candidates"], "research_topic_ids": list(topic_ids or []), "graph_path": graph.get("path_text", ""), "web_status": "not_searched", "answer_status": "not_written", "reasoning_contract": "thinking_v2", "reading_tasks": ["Read evidence bodies and distinguish original records from their derivatives", "Find a tension or difference in mechanism, not only topical similarity", "Search for the strongest alternative; selected notes do not exhaust the vault", "Separate source statements, inference steps and discriminating observations"] + (["Required source bundle is incomplete: do not answer from this packet; narrow the question or explicitly select one source and prepare again."] if deferred_required else []) + (["Established cross-source tensions: read both sides, then answer each in tension_responses (one entry per relation_id)."] if tensions else []) + ([f"{len(over_capacity)} established tension(s) did not fit the read limit (see established_tensions_over_capacity): this packet does not answer them, so do not claim a response; narrow the selected notes and prepare again to cover them."] if over_capacity else []), "requested_notes": list(notes or [])}
 
 
@@ -366,7 +373,7 @@ def intake_handoff(packet: dict, answer: dict, web_id: str, suitability: dict) -
         value = suitability.get(dimension, {})
         if value.get("decision") != "suitable" or not str(value.get("reason", "")).strip():
             raise ValueError(f"candidate needs a reasoned suitability decision: {dimension}")
-    return {"schema_version": "second_brain_growth_handoff_v1", "status": "candidate_ready_for_ingest", "session_id": packet["session_id"], "question": packet["question"], "url": normalize_url(source["url"]), "suitability": suitability, "formal_ingest_complete": False, "entry": "tools/compiler_worker_v2.py accept-job", "source_id_allocation": "use current registry; do not reuse an existing source id", "continue_with": "docs/Compiler Worker與Knowledge Package設計及驗收規格.md", "post_ingest": "tools/obsidian_semantic_maintenance.py --new-content-candidates --write-receipts --check --json"}
+    return {"schema_version": "second_brain_growth_handoff_v1", "status": "candidate_ready_for_ingest", "session_id": packet["session_id"], "question": packet["question"], "url": normalize_url(source["url"]), "suitability": suitability, "formal_ingest_complete": False, "entry": "tools/brain.py rail start --url <url>", "source_id_allocation": "assigned by the entry from the current registry", "continue_with": "docs/Compiler Worker與Knowledge Package設計及驗收規格.md"}
 
 
 def render(packet: dict, answer: dict) -> str:

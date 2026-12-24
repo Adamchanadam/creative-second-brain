@@ -5408,7 +5408,7 @@ def project_source_slice(kp: dict[str, Any], package: Path) -> Path:
 
 def run_json_subprocess(command: list[str], cwd: Path, label: str) -> dict[str, Any]:
     completed = subprocess.run(
-        command,
+        command, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         cwd=cwd,
         capture_output=True,
         text=True,
@@ -8060,7 +8060,7 @@ def completed_receipt_readback(
 def run_infographic_visual_qc(image: Path) -> dict[str, Any]:
     tool = Path(__file__).resolve().with_name("infographic_visual_qc.py")
     completed = subprocess.run(
-        [sys.executable, str(tool), "--image", str(image), "--json"],
+        [sys.executable, str(tool), "--image", str(image), "--json"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         cwd=Path(__file__).resolve().parents[1],
         capture_output=True,
         text=True,

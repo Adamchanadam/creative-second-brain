@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import ast
 import hashlib
+from http.client import HTTPException
 import json
 import os
 import re
@@ -265,15 +266,18 @@ def _reader_ports(identity: str) -> tuple[int, ...]:
 def _reader_request(url: str, *, data: bytes | None = None, headers: dict[str, str] | None = None, timeout: float = 2.0) -> tuple[int, bytes]:
     request = Request(url, data=data, headers=headers or {}, method="POST" if data is not None else "GET")
     opener = build_opener(ProxyHandler({}))
-    with opener.open(request, timeout=timeout) as response:
-        return int(response.status), response.read()
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            return int(response.status), response.read()
+    except HTTPException as error:
+        raise URLError(error) from error
 
 
 def _reader_status(origin: str, identity: str, *, timeout: float = .5) -> dict | None:
     try:
         status, body = _reader_request(origin + "/api/status", timeout=timeout)
         value = json.loads(body.decode("utf-8"))
-        if status == 200 and value.get("app") == "knowledge-nebula" and value.get("identity") == identity:
+        if status == 200 and isinstance(value, dict) and value.get("app") == "knowledge-nebula" and value.get("identity") == identity:
             return value
     except (HTTPError, URLError, OSError, ValueError, json.JSONDecodeError):
         pass
@@ -579,7 +583,7 @@ def dispatch(action: str, args: list[str]) -> int:
     env = dict(os.environ, PYTHONUTF8="1", PYTHONDONTWRITEBYTECODE="1",
                CREATIVE_SECOND_BRAIN_VAULT=cfg["vault"], CREATIVE_SECOND_BRAIN_ROOT=str(ROOT))
     result = subprocess.run(
-        [sys.executable, "-B", str(ROOT / "tools" / argv[0]), *argv[1:]],
+        [sys.executable, "-B", str(ROOT / "tools" / argv[0]), *argv[1:]], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         cwd=ROOT, env=env, text=True, encoding="utf-8", errors="replace", capture_output=True,
     )
     # Runtime tools may include their execution root in an otherwise useful

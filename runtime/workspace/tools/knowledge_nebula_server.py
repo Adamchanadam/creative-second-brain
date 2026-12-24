@@ -2,6 +2,7 @@
 from __future__ import annotations
 import argparse
 import hashlib
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import mimetypes
@@ -29,6 +30,9 @@ from knowledge_nebula import GUARD_DOCTOR_SECONDS, ProjectionPaused, doctor_pyth
 from reader_port_policy import candidate_ports, find_reader_state
 from workspace_paths import WorkspacePathError, bind_process_vault
 from reader_service_lease import ReaderLease
+
+# Retry an unanswered guard without waiting for the input to change.
+GUARD_RETRY_SECONDS = 30
 
 SERVICE_GENERATION = "knowledge-nebula-server-v9"
 PREFERENCE_SCHEMA = "knowledge_nebula_preferences_v1"
@@ -390,7 +394,13 @@ class NebulaServer(ThreadingHTTPServer):
             time.sleep(.1)
         self._update_refresh_job(job_id, status="running")
         try:
-            self._update_refresh_job(job_id, status="ready", result=self.refresh_projections())
+            try:
+                result = self.refresh_projections()
+            except ProjectionPaused as paused:
+                if paused.guard["kind"] != "unverifiable":
+                    raise
+                result = self.refresh_projections()
+            self._update_refresh_job(job_id, status="ready", result=result)
         except ProjectionPaused as paused:
             self._update_refresh_job(job_id, status="failed", error=paused.guard["notice"])
         except (ValueError, OSError, KeyError, TypeError):
@@ -407,18 +417,21 @@ class NebulaServer(ThreadingHTTPServer):
 
     def watch(self, interval):
         pending = None
+        last_question = time.monotonic()
         while not self.watch_stop.wait(interval):
             try:
                 current = reader_input_stamp(self.root)
                 # Two identical observations let multi-file saves settle.
                 if current != pending:
                     pending = current
-                elif current != self.applied_reader_input and current != self.paused_reader_input:
+                elif current != self.applied_reader_input and (current != self.paused_reader_input
+                        or (self.projection_pause and self.projection_pause.get("kind") == "unverifiable"
+                            and time.monotonic() - last_question >= GUARD_RETRY_SECONDS)):
                     if not self.begin_write(): continue
                     try:
                         self.refresh_projections()
                     except ProjectionPaused:
-                        pass  # recorded by refresh_projections; the gate is asked again only when the input changes again
+                        last_question = time.monotonic()
                     finally:
                         self.end_write()
                 else:
@@ -717,7 +730,7 @@ def main():
             try:
                 with local_open(origin+'/api/status', timeout=timeout) as response:
                     return json.load(response)
-            except (OSError, ValueError, json.JSONDecodeError):
+            except (OSError, HTTPException, ValueError, json.JSONDecodeError):
                 return None
         return find_reader_state(identity, probe, timeout=.3)
 

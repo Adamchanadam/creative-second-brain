@@ -298,7 +298,7 @@ def _download_verified_vtt(
 
 def _run(command: list[str], *, work: Path, timeout_seconds: int, stage: str) -> None:
     try:
-        completed = subprocess.run(command, cwd=work, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_seconds, check=False)
+        completed = subprocess.run(command, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=work, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout_seconds, check=False)
     except subprocess.TimeoutExpired as exc:
         raise YoutubeTranscriptError(f"yt-dlp {stage} timed out", stage=stage, safe_summary="timeout") from exc
     except OSError as exc:

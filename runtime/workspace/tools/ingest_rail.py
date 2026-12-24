@@ -308,7 +308,7 @@ def _work_order(root, job_id):
                     "When reference_files is listed, those files hold the trailing Notes/References sections as optional verification material: read them only to verify or cite. "
                     "summary and each knowledge item are required; each item must cite existing evidence_block_ids from those files. "
                     "Copy each ID exactly as printed before the TAB in a reading file; never merge, extend or compute a SPAN range — to cite adjacent blocks, list each ID. "
-                    "Cover each explicit numbered step, Then/Now transition, case or phase block shown in the source when present; other retained blocks are not automatically analysed. Source metadata, relations and application context are optional extensions: include them whenever the source itself supports a real provenance, use, adoption, relationship, compounding or taste judgement; leave unknown context as needs_context rather than inventing it. "
+                    "Cover each explicit numbered step, Then/Now transition, case or phase block shown in the source when present; other retained blocks are not automatically analysed. application.knowledge_use is a required decision. Source metadata, relations and other application context are optional extensions: include them whenever the source itself supports a real provenance, use, adoption, relationship, compounding or taste judgement; leave unknown context as needs_context rather than inventing it. "
                     "Echo source_catalog_version and the bound input_fingerprint (the draft already carries both). Cite enough adjacent blocks to support complete claims and necessary context; preserve timestamps. In this same analysis, provide reusable_concept status/reason for each point and an analysed name only when it is reusable; the KP title is not a concept name. Absence of cross-source insight does not rule out a single-source reusable idea. "
                     "When a paragraph-catalog heading has three or more knowledge points beneath it, add a parent point that cites the heading, keeps its source name and relates to every member, or record a reasoned structure_decisions dismissal. "
                     + (ATTRIBUTION_WORK_ORDER_NOTE if attribution_marked(bundle) else "")
@@ -2799,8 +2799,19 @@ def active_infographic_addition(root: Path, package: Path):
     return candidates[0] if candidates else None
 
 
+def keeps_transcript_archive(package: Path, source: dict) -> bool:
+    """A source whose complete transcript lives only in the package archive has no verbatim body for an infographic."""
+    try:
+        bundle = worker.read_json(package / "input_bundle.json")
+    except (OSError, ValueError):
+        bundle = {}
+    return worker.TRANSCRIPT_ARCHIVE_MODE in {
+        (bundle or {}).get("source_retention_mode"), source.get("retention_mode"), source.get("source_retention_mode"),
+    }
+
+
 def list_infographic_candidates(root: Path):
-    """List completed text-first sources that still have no current image."""
+    """List completed text-first sources that have no current image and can still get one."""
 
     candidates = []
     for path in sorted(worker.job_root(root).glob("*.json")):
@@ -2812,6 +2823,7 @@ def list_infographic_candidates(root: Path):
             _, package, kp_path, kp = completed_source_job(root, source_id)
             if (
                 (kp.get("source") or {}).get("asset_mode") == worker.ASSET_MODE_KNOWLEDGE
+                and not keeps_transcript_archive(package, kp.get("source") or {})
                 and worker.read_current_infographic_pointer(root, package, kp) is None
             ):
                 candidates.append({
@@ -3022,18 +3034,8 @@ def resolve_infographic_parent(root: Path, source_id: str, rebuild: bool):
         root, source_id, allow_infographic_resume=True,
     )
     parent_source = parent_kp.get("source") or {}
-    try:
-        parent_bundle = worker.read_json(package / "input_bundle.json")
-    except (OSError, ValueError):
-        parent_bundle = {}
-    if worker.TRANSCRIPT_ARCHIVE_MODE in {
-        (parent_bundle or {}).get("source_retention_mode"),
-        parent_source.get("retention_mode"),
-        parent_source.get("source_retention_mode"),
-    }:
-        # The complete transcript lives only in the package archive, so a formal
-        # infographic would have no verbatim source body to stand on. Stop before
-        # any package, job or event is created.
+    if keeps_transcript_archive(package, parent_source):
+        # Stop before any package, job or event is created.
         return {
             "status": "blocked", "action": "stop", "source_id": source_id,
             "write_performed": False,

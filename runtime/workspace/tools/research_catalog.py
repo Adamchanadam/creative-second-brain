@@ -16,11 +16,11 @@ from typing import Any, Iterable
 
 try:
     from tools.outcome_page_generator import read_markdown_record, resolve_application_note
-    from tools.research_program import SCHEMA, ProgramError, direct_command_for_run, load_topic, safe_id, topic_evidence_contract, validate_topic_definition
+    from tools.research_program import SCHEMA, ProgramError, direct_command_for_run, load_topic, method_verification_state, safe_id, topic_evidence_contract, validate_topic_definition
     from tools.workspace_paths import WorkspacePathError, bind_process_vault, vault_path
 except ModuleNotFoundError:
     from outcome_page_generator import read_markdown_record, resolve_application_note  # type: ignore
-    from research_program import SCHEMA, ProgramError, direct_command_for_run, load_topic, safe_id, topic_evidence_contract, validate_topic_definition  # type: ignore
+    from research_program import SCHEMA, ProgramError, direct_command_for_run, load_topic, method_verification_state, safe_id, topic_evidence_contract, validate_topic_definition  # type: ignore
     from workspace_paths import WorkspacePathError, bind_process_vault, vault_path  # type: ignore
 
 
@@ -388,6 +388,8 @@ def inspect_research_topic(root: Path, topic_id: str, *, automation_paths: Itera
             "topic_ids": [topic_id],
             "classifications": case_classifications(config.get("classifications"), case),
             "latest_receipt": {"path": str(case.get("completion_receipt") or ""), "sha256": str(case.get("completion_receipt_sha256") or "")},
+            # needs_revalidation: keep the source, but do not reuse the method until it is verified again.
+            "method_verification": method_verification_state(case),
             "applications": derived,
         })
     scheduler = scheduler_status(root, config, automation_paths)

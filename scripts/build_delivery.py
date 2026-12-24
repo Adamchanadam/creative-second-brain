@@ -148,7 +148,7 @@ def main() -> int:
         staged = stage / "profiles"
         command = [sys.executable, "-B", str(ROOT / "scripts" / "build_profiles.py"),
                    "--output", str(staged), "--profile", "public-portable"]
-        result = subprocess.run(command, text=True, capture_output=True, check=False)
+        result = subprocess.run(command, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), text=True, capture_output=True, check=False)
         if result.returncode:
             raise RuntimeError("profile build failed: " + result.stderr.strip())
         source_package = staged / "public-portable"

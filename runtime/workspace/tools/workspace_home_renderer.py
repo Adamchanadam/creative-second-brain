@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import importlib.util
+import json
 import re
 import sys
 from pathlib import Path
@@ -89,6 +90,16 @@ def direction_section(vault: Path, vault_rel: str) -> str:
     return DIRECTION_STYLE + head + "<p>由已核對的跨來源關係推算，不是 AI 臨時判斷。</p>" + body + "</section>"
 
 
+def shared_version_note(workspace: Path, package_version: str) -> str:
+    """The version of the synchronized common surface, when it is not the installed package's own version."""
+    try:
+        config = json.loads((workspace / "brain.json").read_text(encoding="utf-8-sig"))
+        version = str(config["shared_surface"]["package_binding"]["package_version"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return ""
+    return f"（共用功能已更新至 v{version}）" if re.fullmatch(r"[0-9]+(\.[0-9]+)+", version) and version != package_version.strip() else ""
+
+
 def document(*, runtime: Path, workspace: Path, vault_rel: str, display_name: str,
              package_version: str, entries: object) -> str:
     """Build the same daily entry page for setup, managed adoption, and guide."""
@@ -99,6 +110,12 @@ def document(*, runtime: Path, workspace: Path, vault_rel: str, display_name: st
         profile="portable",
         package_version=package_version,
     )
+    note = shared_version_note(workspace, package_version)
+    if note:
+        line = "目前使用：創造型第二大腦 v" + html.escape(package_version.strip())
+        if line not in page:
+            raise ValueError("daily-home renderer shape changed")
+        page = page.replace(line, line + note, 1)
     title = html.escape(display_name.strip()) + " 的第二大腦"
     if not re.search(r"<h1>.*?</h1>", page, re.S):
         raise ValueError("daily-home renderer shape changed")

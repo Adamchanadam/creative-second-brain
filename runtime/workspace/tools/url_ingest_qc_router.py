@@ -51,7 +51,7 @@ SOURCE_KIND_CHECKS = {
     "url": (
         "Read capture/review_packet source status; URL must be public_ok before formal write.",
         "Verify source_identity uses the normalized URL hash and contains no credential-bearing query.",
-        "Before image authorization, confirm the complete readable article was extracted from the accepted HTML snapshot; partial_capture blocks formal write.",
+        "Confirm the complete readable article matches the saved capture (API response, or HTML when captured directly); partial_capture blocks formal write.",
     ),
     "user_text": (
         "Before accept-text, compare every section and paragraph of the pasted user text with the input file; formatting edits are allowed, summary replacement or omitted text is not.",
@@ -67,8 +67,8 @@ SOURCE_KIND_CHECKS = {
 BASE_FAST_PATH_CHECKS = (
     "Start new URL/text/image intake with python -B tools/ingest_rail.py start; follow its single returned work order and semantic JSON Schema. Text and URL always preserve the full body.",
     "Submit reviewed semantic decisions with submit-plan; the compiler runs preflight before prompt writing and image authorization. Use plan-preflight only for a read-only diagnosis of a blocked package.",
-    "Generate only the authorized page once with Codex imagegen; inspect the actual PNG and submit image-result. An outstanding action requires reconciliation, never automatic generation on restart.",
-    "The rail performs source-local projection/write/readback, outcome audit and completion receipt in one call after the last image receipt. Read its completion and package-local candidate status; candidate generation is automatic and does not establish formal links.",
+    "Only when an infographic was explicitly requested: generate only the authorized page once with Codex imagegen; inspect the actual PNG and submit image-result. An outstanding action requires reconciliation, never automatic generation on restart.",
+    "The rail performs source-local projection/write/readback, outcome audit and completion receipt in one call once the plan is accepted (after the last image receipt when an infographic was requested). Read its completion and package-local candidate status; candidate generation is automatic and does not establish formal links.",
 )
 
 TOOL_TESTS = {

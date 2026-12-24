@@ -7,9 +7,15 @@ from typing import Any
 
 from PIL import Image
 
+try:
+    from tools.infographic_attempt_contract import FORMAL_INFOGRAPHIC_SIZE
+except ModuleNotFoundError:  # direct script invocation
+    from infographic_attempt_contract import FORMAL_INFOGRAPHIC_SIZE
+
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
-PREFERRED_INFOGRAPHIC_ASPECT = 0.8
+_WIDTH, _HEIGHT = (int(value) for value in FORMAL_INFOGRAPHIC_SIZE.split("x"))
+PREFERRED_INFOGRAPHIC_ASPECT = _WIDTH / _HEIGHT
 MAX_IMAGE_EDGE = 3840
 MIN_IMAGE_PIXELS = 655_360
 MAX_IMAGE_PIXELS = 8_294_400
@@ -226,7 +232,7 @@ def inspect_png(path: Path) -> list[dict[str, Any]]:
                 "name": "preferred_product_master_ratio",
                 "passed": abs(aspect - PREFERRED_INFOGRAPHIC_ASPECT) <= 0.02,
                 "value": {"width": image.width, "height": image.height, "aspect": round(aspect, 4)},
-                "expected": "4:5 is preferred but not required",
+                "expected": f"the formal canvas ratio ({FORMAL_INFOGRAPHIC_SIZE}) is preferred but not required",
                 "severity": "warning",
             })
     return checks

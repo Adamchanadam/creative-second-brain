@@ -175,6 +175,9 @@ CONCEPT_TITLE_BAD_ENDINGS = (
     "需要",
     "涉及",
 )
+# Whole words whose last character is on the list above; a title ending in one of them is not a clause cut short.
+CONCEPT_TITLE_WHOLE_WORD_ENDINGS = ("自由", "理由", "路由", "緣由", "事由", "參與", "認可", "許可", "即時", "實時", "及時", "工時", "準時", "集中", "命中")
+CONCEPT_TITLE_CONNECTIVES = {"因為", "如果", "但是", "所以", "而且", "或者", "雖然", "以及", "不過", "例如", "其實", "同時"}
 CONCEPT_TITLE_BAD_ENGLISH_ENDINGS = ("provide", "plan", "clean work")
 CONCEPT_TITLE_EXACT_OVERRIDES = {
     "Agent 適合承擔問題已大致定義的 clean work；涉及真正問題、反對、限制、風險和取捨的 messy work，仍需要人創造 context 並承擔問責": "Agent clean work 與 messy work 邊界",
@@ -415,7 +418,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Write a URL slice into the Obsidian vault.")
     parser.add_argument("--source-slice", type=Path, default=DEFAULT_SLICE)
     parser.add_argument("--vault", type=Path, default=None, help="vault folder; defaults to the workspace's configured vault")
-    parser.add_argument("--max-kp", type=int, default=3)
+    parser.add_argument("--max-kp", type=int, default=None, help="Diagnostic limit; by default every knowledge point in the slice is taken.")
     parser.add_argument("--write", action="store_true", help="Write files. Without this, only plan.")
     parser.add_argument("--verify", action="store_true", help="Verify existing or newly written files.")
     parser.add_argument(
@@ -587,7 +590,7 @@ def resolve_inside(root: Path, target: Path) -> Path:
     return resolved
 
 
-def parse_slice(source_slice: Path, max_kp: int, *, markdown: str | None = None) -> SliceData:
+def parse_slice(source_slice: Path, max_kp: int | None = None, *, markdown: str | None = None) -> SliceData:
     text = source_slice.read_text(encoding="utf-8-sig") if markdown is None else markdown
     source_id = source_slice.stem.split("_", 1)[0]
     slug = source_slice.stem.split("_", 1)[1] if "_" in source_slice.stem else source_slice.stem
@@ -1394,7 +1397,9 @@ def png_reverse_review_evidence_issue(
     value: str,
     *,
     provided_original: bool = False,
+    saved: bool = False,
 ) -> str | None:
+    """``saved``: an image already in the vault keeps the receipt of the specification that governed its own review."""
     normalized = value.strip().casefold()
     pending_values = {"missing", "pending", "待", "待補", "待 ai", "未完成", "needs_review"}
     if (
@@ -1426,7 +1431,8 @@ def png_reverse_review_evidence_issue(
         spec_receipt = infographic_spec_read_receipt_text()
     except OSError as exc:
         return f"required infographic spec cannot be read for full-document receipt: {exc}"
-    if spec_receipt not in value:
+    earlier_receipt = r"spec_path=docs/資訊圖生成規格\.md; spec_full_sha256=[0-9a-f]{64}; spec_chars=[1-9][0-9]*"
+    if spec_receipt not in value and not (saved and re.search(earlier_receipt, value)):
         missing.append("規格全文讀回 receipt: " + spec_receipt)
     if missing:
         return "PNG 反審證據不完整；缺少：" + ", ".join(missing)
@@ -1616,7 +1622,7 @@ def coverage_ids_from_profile(profile: dict[str, object]) -> set[str]:
     return set(re.findall(r"\b(?:CU-[A-Z0-9]+-\d+|K\d{2,})\b", text))
 
 
-def infographic_block_quality_issues_from_blocks(blocks: tuple[str, ...] | list[str]) -> list[dict[str, str]]:
+def infographic_block_quality_issues_from_blocks(blocks: tuple[str, ...] | list[str], *, saved: bool = False) -> list[dict[str, str]]:
     issues: list[dict[str, str]] = []
     for index, block in enumerate(blocks, start=1):
         method = infographic_long_field(
@@ -1642,6 +1648,7 @@ def infographic_block_quality_issues_from_blocks(blocks: tuple[str, ...] | list[
                     default="missing",
                 )
             ),
+            saved=saved,
         )
         if reverse_evidence_issue:
             issues.append({
@@ -4878,10 +4885,13 @@ def concept_title_quality_issue(title: str) -> str:
     if "重視" in title and len(re.findall(r"心態", title)) >= 2:
         return "concept_title_has_unreduced_contrast_sentence"
     if len(title) <= 3:
-        return "concept_title_too_short"
+        # Two or three Chinese characters can already name a concept (廟算、參與); an abbreviation or a bare connective cannot.
+        named = re.fullmatch(r"[\u4e00-\u9fff]{2,3}", title) and title not in CONCEPT_TITLE_CONNECTIVES
+        if not named:
+            return "concept_title_too_short"
     if len(title) > 48:
         return "concept_title_too_long"
-    if title_has_bad_ending(title):
+    if title_has_bad_ending(title) and not title.endswith(CONCEPT_TITLE_WHOLE_WORD_ENDINGS):
         return "concept_title_bad_ending"
     if ";" in title or "；" in title:
         return "concept_title_has_semicolon"
@@ -7197,7 +7207,7 @@ def verify_plan(plan: dict[str, object], *, source_local: bool = False) -> dict[
         ),
         "infographic_block_validation_complete": data.asset_mode in {ASSET_MODE_CASE, ASSET_MODE_KNOWLEDGE} or (
             len(extract_infographic_blocks(text)) <= 1
-            or not infographic_block_quality_issues_from_blocks(extract_infographic_blocks(text))
+            or not infographic_block_quality_issues_from_blocks(extract_infographic_blocks(text), saved=True)
         ),
         "infographic_duplicate_content_clear": data.asset_mode in {ASSET_MODE_CASE, ASSET_MODE_KNOWLEDGE} or not infographic_duplicate_issues_from_blocks(extract_infographic_blocks(text)),
         "learning_check_complete": not learning_check_gaps(text),
@@ -7380,7 +7390,8 @@ def vault_health_report(root: Path, vault: Path) -> dict[str, object]:
                     "kp_note": str(kp_file.relative_to(vault)),
                 }
             )
-        if "type: \"concept\"" not in concept_text or kp_file.stem not in concept_text:
+        # A hand-written idea page may be the concept of a knowledge point, but the writer never edits it, so it keeps no record.
+        if concept_fields.get("type") != "idea" and ("type: \"concept\"" not in concept_text or kp_file.stem not in concept_text):
             concept_content_issues.append(
                 {
                     "path": str(concept_path.relative_to(vault)),
@@ -7633,25 +7644,35 @@ def source_note_enum_violations(vault: Path, source_files: list[Path]) -> list[d
     return violations
 
 
+def infographic_expected(fields: dict[str, object]) -> bool:
+    """Whether the infographic checks apply to a source note.
+
+    A source stored without an infographic (``knowledge_only``, ``case_evidence``) is a complete result, so it is checked
+    only once it lists or claims one; the ``completed`` a case carries is about its own screenshots.  Notes older than
+    ``asset_mode`` count as formal, as in the writer's own gate.
+    """
+    mode = str(fields.get("asset_mode") or ASSET_MODE_FORMAL)
+    listed = fields.get("infographics")
+    listed = listed if isinstance(listed, list) else [listed or ""]
+    claimed = mode == ASSET_MODE_KNOWLEDGE and fields.get("infographic_status") == "completed"
+    return mode == ASSET_MODE_FORMAL or claimed or any(str(item).strip() for item in listed)
+
+
 def source_ai_validation_field_gaps(vault: Path, source_files: list[Path]) -> list[dict[str, str]]:
     gaps: list[dict[str, str]] = []
-    required = (
-        "ai_source_analysis_status",
-        "ai_source_analysis_evidence",
-        "png_generation_method",
-        "png_semantic_validation_status",
-        "png_semantic_validation_evidence",
-    )
+    analysis = ("ai_source_analysis_status", "ai_source_analysis_evidence")
+    infographic = ("png_generation_method", "png_semantic_validation_status", "png_semantic_validation_evidence")
     for path in source_files:
         fields = frontmatter_fields(path)
-        missing = [field for field in required if field not in fields]
+        expected = infographic_expected(fields)
+        missing = [field for field in (analysis + infographic if expected else analysis) if field not in fields]
         invalid = []
         if fields.get("ai_source_analysis_status") not in {"complete", "completed"}:
             invalid.append("ai_source_analysis_status")
         generation_method = str(fields.get("png_generation_method") or "")
-        if png_generation_method_issue(generation_method):
+        if expected and png_generation_method_issue(generation_method):
             invalid.append("png_generation_method")
-        if fields.get("png_semantic_validation_status") not in {"passed", "pass"}:
+        if expected and fields.get("png_semantic_validation_status") not in {"passed", "pass"}:
             invalid.append("png_semantic_validation_status")
         if missing or invalid:
             gaps.append({
@@ -7667,6 +7688,8 @@ def source_infographic_asset_gaps_report(vault: Path, source_files: list[Path]) 
     vault_root = vault.resolve()
     for path in source_files:
         fields = frontmatter_fields(path)
+        if not infographic_expected(fields):
+            continue
         raw_assets = fields.get("infographics")
         if isinstance(raw_assets, list):
             assets = [str(item) for item in raw_assets if str(item).strip()]
@@ -7731,6 +7754,8 @@ def source_infographic_coverage_gaps(vault: Path, source_files: list[Path]) -> l
     for path in source_files:
         text = path.read_text(encoding="utf-8-sig")
         fields = frontmatter_fields_from_text(text)
+        if not infographic_expected(fields):
+            continue
         missing_body = [label for label in required_body_labels if f"- {label}:" not in text and f"- {label}：" not in text]
         missing_frontmatter = [
             field
@@ -7763,7 +7788,7 @@ def source_infographic_block_quality_issues(vault: Path, source_files: list[Path
         blocks = extract_infographic_blocks(text)
         if len(blocks) <= 1:
             continue
-        block_issues = infographic_block_quality_issues_from_blocks(blocks)
+        block_issues = infographic_block_quality_issues_from_blocks(blocks, saved=True)
         for issue in block_issues:
             issues.append({"path": vault_relative(path), **issue})
     return issues

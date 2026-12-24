@@ -172,12 +172,12 @@ def skill_entry_payloads(profile: str) -> dict[str, bytes]:
         "若下一次實際使用時 URL 無法連線，先以最小範圍分清產品缺陷、AI 操作錯誤，或該 AI 執行環境不能在命令結束後保留服務；後兩者只修正操作，不得改產品或寫死 OS、路徑、執行器假設。"
     )
     specialized = {
-        "url": "可保存完整文章、論文或提交即已授權的 YouTube 字幕；摘要、影片描述、登入牆摘要或只讀頁面不當全文。正常 knowledge_only 工作單會提供完整來源 block、compact schema 及指紋；分析必填摘要、知識點和證據 block ID，來源 metadata／relations／application 在來源有實質依據時一併填入。程式保留全文、逐字證據、欄位、讀回和 completion receipt；資訊圖只在使用者之後明示時補做。若要查看結果，從 completion receipt 讀取當前成果頁；宿主有安全本機開檔工具時才開啟它，再用 `tools/brain.py home` 讀回首頁／成果總覽；沒有開檔工具便提供可點擊連結，不得假稱已打開。",
-        "text": "保存完整文字時，先按正式 rail start／work_order 取得完整來源 block 和 compact schema。每個知識點必須有真實 evidence_block_ids；來源自身有實質用途、採納、關係、複利或品味判斷時，使用可選 application／relations／metadata 欄位表達，沒有既有脈絡便如實 needs_context。程式保留全文、逐字證據、既有 Obsidian 欄位、讀回和 completion receipt；資訊圖不阻礙文字成果，只在正式入庫後按明示要求補做。",
+        "url": "可保存完整文章、論文或提交即已授權的 YouTube 字幕；摘要、影片描述、登入牆摘要或只讀頁面不當全文。正常 knowledge_only 工作單會提供完整來源 block、compact schema 及指紋；分析必填摘要、知識點和證據 block ID，`application.knowledge_use` 必須選定，來源 metadata／relations 及其他 application 欄位在來源有實質依據時一併填入。程式保留全文、逐字證據、欄位、讀回和 completion receipt。使用者接單時已明示要資訊圖，才在第 1 步的命令加 `--asset-mode formal_infographic` 並按該工作單製圖；其他情況先完成文字成果，之後明示時才用 `brain-infographic` 補做；影片字幕來源例外，完整字幕只留在存檔，之後不能補圖，所以要資訊圖必須在接單時明示。若要查看結果，從 completion receipt 讀取當前成果頁；宿主有安全本機開檔工具時才開啟它，再用 `tools/brain.py home` 讀回首頁／成果總覽；沒有開檔工具便提供可點擊連結，不得假稱已打開。",
+        "text": "保存完整文字時，先按正式 rail start／work_order 取得完整來源 block 和 compact schema。每個知識點必須有真實 evidence_block_ids；來源自身有實質用途、採納、關係、複利或品味判斷時，使用可選的 relations／metadata 及其他 application 欄位表達，沒有既有脈絡便如實 needs_context；`application.knowledge_use` 必須選定。程式保留全文、逐字證據、既有 Obsidian 欄位、讀回和 completion receipt；資訊圖不阻礙文字成果。使用者接單時已明示要資訊圖，才在第 1 步的命令加 `--asset-mode formal_infographic` 並按該工作單製圖；其他情況先完成文字成果，之後明示時才用 `brain-infographic` 補做。",
         "image": "保留原圖，分開可讀文字與看不清內容；不把猜測寫成來源事實。正常 knowledge_only 先提交原圖解讀；接納後按下一份工作單交以 IMG-* 錨點支持的 compact semantic plan（同一份回應合併提交仍相容）；解讀已接納而語義被拒時，只按下一份工作單補語義，不重讀原圖。這是原圖入庫，不是畫圖或補圖。",
         "infographic": "只為指定 source_id 的已入庫知識製作可選資訊圖；文字內容已完成，不會因未製圖而受阻。先用 `tools/brain.py rail add-infographic --source-id <SOURCE_ID>` 讀取同一來源的工作單；已有合格圖只交付現有成果，不自動畫。只有使用者明示重製才加 `--rebuild` 並沿用原有 revision 計畫；沒有 source ID 時只列可選來源，不掃描全庫。原圖入庫不等於已製資訊圖。",
         "think": "prepare 必須帶 `--expand \"<另一個問法>\"`（可多次）或 `--no-expand \"<一句理由>\"`，只有 `--selected-only` 例外；先讀證據再形成判斷；若 prepare 回 `needs_review` 或 `deferred_required_paths` 非空，代表原文與知識點包未齊，必須收窄問題或明示選定一個來源後重新 prepare，不可用部分材料作答。深入分析只有經過來源綁定的 answer、review 與讀回後才會保存思考紀錄；簡短事實回答不會自動建立紀錄。",
-        "grow": "先評估來源是否適合補充知識庫；適合才交由正式入庫流程，不自動保存探索結果。",
+        "grow": "先評估來源是否適合補充知識庫；prepare 必須帶 `--expand \"<另一個問法>\"`（可多次）或 `--no-expand \"<一句理由>\"`，只有 `--selected-only` 例外；適合才用 `tools/brain.py rail start --url <網址>` 交由正式入庫流程，不自動保存探索結果。",
         "create": "先選取庫內材料再創作；每個候選先讀其 `must_read`（來源筆記、應用筆記及已列衍生應用，來源筆記已載知識點草案），再按需要讀 `knowledge_point_paths` 列出的知識點；材料未齊時先收窄至一個完整來源包，不可把片段知識點當原文。新作品不自動回寫為知識來源。",
         "tidy": "先提出可核對的整理建議；只有使用者指定時才改閱讀頁或目錄。",
         "guide": "若使用者只問目前版本，讀取 `brain.json` 的 `package_version` 後直接回答「目前使用：創造型第二大腦 v…」，不要啟動服務或改檔。要求首頁、成果總覽或常用操作時，" + reader_opening_instruction.format(command="tools/brain.py open-home", url_requirement="以 `index.html#prompts` 結尾") + "沒有可用工具或瀏覽器開啟失敗時，URL 仍屬已交付，並如實說明 UI 未確認；只有使用者明確要求 UI 驗收或除錯時，才進入瀏覽器流程。不要把 `tools/brain.py home` 的唯讀診斷當作開啟路由；只有使用者明確要求更新說明或重建首頁時才執行 `tools/brain.py guide`。",
@@ -185,7 +185,7 @@ def skill_entry_payloads(profile: str) -> dict[str, bytes]:
         "check": "唯讀核對指定成果；不修復、重建或把部分證據補成完成。",
         "resume": "保留同一工作身份與已合格成果；先讀 context，不猜舊聊天內容。已入庫而尚未製圖的來源可接續同一來源補圖，不重開入庫。",
         "fix": "一般修復先用工作編號執行 `tools/brain.py rail inspect --job-id <JOB_ID>`，再只按工作單列出的正式修復路徑處理；例：`$brain-fix INGEST-123 的閱讀頁打不開，請修復` 不得轉為補圖。補製資訊圖一律使用 `brain-infographic`，不作全庫整理或產品重設計。",
-        "research": "先讀 docs/研究主題操作.md，再列出或選定主題；PUBLIC 只可按使用者直接要求建立或接續 manual_research，不能建立排程。",
+        "research": "先讀 docs/研究主題操作.md，再列出或選定主題；使用者指明主題或工作時，先用唯讀的 `tools/brain.py research resolve --topic-ref <主題>` 核對身分及待續工作，不自行猜測；PUBLIC 只可按使用者直接要求建立或接續 manual_research，不能建立排程。",
         "update": "只可用 `tools/brain_update.py` 的正式更新流程。使用者要求 `brain-update` 時，先以 `--workspace <workspace> --check` 讀回候選與計畫；狀態是 `checked` 才以同一工作區執行 `--apply`。只接受正式 GitHub `Adamchanadam/creative-second-brain` 發布來源，不用 npm；衝突、未完成交易或 recovery 一律保留現場並回報，不能自動接受 resolution。更新只處理受管 runtime 與入口，絕不觸碰私人 vault、個人設定或既有全域舊 skill。",
     }
     entries = {}

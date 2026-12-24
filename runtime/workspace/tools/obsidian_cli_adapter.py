@@ -91,7 +91,7 @@ def _invoke(cli: Path, vault_id: str, arguments: list[str], *, allow_empty: bool
             preserve_output: bool = False) -> str:
     try:
         result = subprocess.run(
-            [str(cli), f"vault={vault_id}", *arguments],
+            [str(cli), f"vault={vault_id}", *arguments], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             shell=False,
             text=True,
             encoding="utf-8",

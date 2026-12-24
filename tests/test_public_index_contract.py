@@ -33,7 +33,12 @@ def main() -> None:
         output = work / "index.html"
         built = run("--release", str(release), "--output", str(output))
         assert built["status"] == "built" and built["version"] == version
-        assert f'data-package-root="releases/{version}/creative-second-brain/"' in output.read_text(encoding="utf-8")
+        page = output.read_text(encoding="utf-8")
+        assert f'data-package-root="releases/{version}/creative-second-brain/"' in page
+        assert f'src="releases/{version}/creative-second-brain/' in page
+        assert f'href="releases/{version}/creative-second-brain/' in page
+        assert "~/.creative-second-brain/workspaces.json" in page
+        assert "~/.releases/" not in page
         assert run("--release", str(release), "--output", str(output))["status"] == "unchanged"
         manifest = release / "delivery-manifest.json"
         data = json.loads(manifest.read_text(encoding="utf-8")); data["archive_sha256"] = "0" * 64

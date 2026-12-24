@@ -28,7 +28,7 @@ from tools.knowledge_material_selector import (  # noqa: E402
 )
 from tools.obsidian_vault_adapter import (  # noqa: E402
     attribution_reader_line,
-    extract_canonical_body_markdown,
+    read_retained_original,
     retained_original_location,
 )
 from tools.outcome_page_generator import read_markdown_record  # noqa: E402
@@ -124,14 +124,14 @@ def original_text(vault: Path, source_id: str, source_path: Path | None, fields:
         if location == "source_note_body":
             if not source_path:
                 return ""
-            return extract_canonical_body_markdown(source_path.read_text(encoding="utf-8-sig"))
+            return read_retained_original(mode, note_text=source_path.read_text(encoding="utf-8-sig"))
         package = completed_package_for_matching(vault, source_id)
         if not package:
             return ""
         canonical = (package / "canonical_source.md").resolve()
         if not canonical.is_file() or not canonical.is_relative_to(vault.parent.resolve()):
             return ""
-        return canonical.read_text(encoding="utf-8")
+        return read_retained_original(mode or None, package=package)
     except (OSError, UnicodeError, ValueError):
         return ""
 

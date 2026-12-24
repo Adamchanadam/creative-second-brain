@@ -2132,14 +2132,32 @@ def next_steps(root: Path, config: dict[str, Any], state: dict[str, Any], day: s
     for slot in discovery_slots(state).values():
         if slot.get("run_id") == run_id and slot.get("status") == "reserved":
             did = str(slot.get("discovery_id"))
+            reject = next_step("reject-discovery", research_argv("reject-discovery", topic_id, "--run-id", run_id, "--discovery-id", did, "--reason", "<reason>"),
+                               "Use instead if nothing qualified.", needs_decision={"<reason>": "the real reason"})
+            searches = [action for action in run.get("actions", []) if isinstance(action, dict)
+                        and action.get("discovery_id") == did and action.get("action") == "search"]
+            if any(action.get("status") == "reserved" for action in searches):
+                continue  # its complete-action step is already listed above
+            if not any(action.get("status") == "completed" for action in searches):
+                limit = action_budget_limit(state, config, run, ACTION_LIMITS["search"])
+                if limit is not None and action_count(run, ACTION_LIMITS["search"], day) >= limit:
+                    notes.append(f"today's search budget is used up; search discovery {did} on the next research day, or release its slot")
+                    steps.append(reject)
+                    continue
+                steps.append(next_step(
+                    "reserve-action",
+                    research_argv("reserve-action", topic_id, "--run-id", run_id, "--discovery-id", did, "--action", "search"),
+                    "Record the search before running it; a slot can be bound only after a completed search.",
+                    alternatives=[reject],
+                ))
+                continue
             steps.append(next_step(
                 "bind-discovery",
                 research_argv("bind-discovery", topic_id, "--run-id", run_id, "--discovery-id", did, "--case-id", "<case-id>",
                               "--primary-url", "<primary-url>", "--classification", "<classification>"),
                 "Bind the reserved discovery slot to the real source that was found.",
                 needs_decision={"<case-id>": "a new case id", "<primary-url>": "the real primary source URL", "<classification>": "the case's classification, from the evidence"},
-                alternatives=[next_step("reject-discovery", research_argv("reject-discovery", topic_id, "--run-id", run_id, "--discovery-id", did, "--reason", "<reason>"),
-                                        "Use instead if nothing qualified.", needs_decision={"<reason>": "the real reason"})],
+                alternatives=[reject],
             ))
     for case in active_cases(state).values():
         if case.get("run_id") == run_id and case.get("status") in CASE_STATES:

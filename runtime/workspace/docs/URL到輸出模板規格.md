@@ -290,6 +290,11 @@ ObsidianVaultAdapter 寫入 knowledge-point note 時,必須同步維護 `_regist
 5. 寫入後只做本篇讀回：來源身份、registry、YAML、正文／原圖、KP、source-local relations、APP、outcome 與增量入口；有資訊圖才再讀附件 embed 和圖片雜湊。全庫健康、歷史 duplicate scan 及 Bases 整理不作本篇完成條件。
 6. AI 負責首次來源與採納判斷；採納值正式生效但明示其 AI 來源，人只在不同意時修正。新使用者沒有既有脈絡時保留 needs_context / personalization_blocked，不套入預置個人偏好。
 7. 不作批量 ingestion。既有完成收據與圖片不可無痕覆寫；修訂依 Compiler 的 revision 契約。
+8. 全庫健康報告（`--vault-health`）的判讀只在這裏定義。它分三類，整體 `needs_review` 不等於入庫失敗：
+   - `integrity`（完整性）：登記與筆記是否一致、檔案是否存在、欄位值是否合法、既有概念頁是否正常；有項目時逐項查來源，屬新入庫的先修。
+   - `evidence_review`（證據待核對）：舊有驗收證據未符合現行檢查；不自動撤回或升格，先看原收據，再判斷是欠證據還是檢查不適用。
+   - `maintenance`（概念整理）：未有概念頁的知識點，屬整理待辦，不阻擋任何來源。
+   - 資訊圖相關檢查只適用於要求了或已有資訊圖的來源；`knowledge_only` 而 `not_requested`、以及 `case_evidence` 的來源沒有資訊圖是完整成果，不列為缺圖。未記 `asset_mode` 的舊來源按正式資訊圖檢查。已保存的圖片按它當時的規格收據核對，資訊圖規格日後修訂不令它失效。
 
 ## 12. 文字附現成 PNG 的保留分支
 

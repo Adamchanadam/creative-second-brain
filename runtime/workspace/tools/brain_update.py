@@ -346,7 +346,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
             python = json.loads((workspace / "brain.json").read_text(encoding="utf-8")).get("runtime_python")
             if not isinstance(python, str) or not python:
                 raise UpdateError("updated workspace runtime Python is unavailable")
-            doctor = subprocess.run([python, "-B", str(workspace / "tools" / "brain.py"), "doctor"], cwd=workspace, text=True, encoding="utf-8", errors="replace", capture_output=True)
+            doctor = subprocess.run([python, "-B", str(workspace / "tools" / "brain.py"), "doctor"], creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=workspace, text=True, encoding="utf-8", errors="replace", capture_output=True)
             if doctor.returncode:
                 raise UpdateError("updated workspace doctor failed")
         except (UpdateError, OSError, ValueError, TypeError, json.JSONDecodeError) as error:
