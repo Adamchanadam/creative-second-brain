@@ -31,6 +31,10 @@ from pathlib import Path
 from urllib.parse import urldefrag, urlsplit, urlunsplit
 
 try:
+    from tools.atomic_replace import atomic_replace
+except ModuleNotFoundError:
+    from atomic_replace import atomic_replace  # type: ignore
+try:
     from tools.source_identity import normalize_url as normalize_capture_url
 except ModuleNotFoundError:
     from source_identity import normalize_url as normalize_capture_url
@@ -902,7 +906,7 @@ def write_json_atomically(path: Path, payload: dict[str, object]) -> None:
         raise PipelineStop("blocked", str(exc)) from exc
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    atomic_replace(temporary, path)
 
 
 def action_envelope_path(source_slice: Path) -> Path:
@@ -1506,7 +1510,7 @@ def write_imagegen_attempt_ledger(source_slice: Path, ledger: dict[str, object])
     ledger_path = imagegen_attempt_ledger_path(source_slice)
     temporary = ledger_path.with_suffix(f".{uuid.uuid4().hex}.tmp")
     temporary.write_text(json.dumps(ledger, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(ledger_path)
+    atomic_replace(temporary, ledger_path)
 
 
 def imagegen_asset_context(source_slice: Path, asset_index: int) -> tuple[str, list[str], Path, str, str]:
@@ -2230,7 +2234,7 @@ def write_completion_report_out(root: Path, output: Path, result: dict[str, obje
     temporary = target.with_name(f".{target.name}.{uuid.uuid4().hex}.tmp")
     payload = json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True)
     temporary.write_text(payload + "\n", encoding="utf-8")
-    os.replace(temporary, target)
+    atomic_replace(temporary, target)
     readback = json.loads(target.read_text(encoding="utf-8-sig"))
     if readback != result:
         raise PipelineStop("blocked", "completion report output readback did not match written result")
@@ -3813,9 +3817,9 @@ def image_review_command(root: Path, args: argparse.Namespace) -> int:
 
 
 def atomic_write_json(path: Path, value: object) -> None:
-    temporary = path.with_suffix(path.suffix + ".tmp")
+    temporary = path.with_suffix(path.suffix + f".{uuid.uuid4().hex}.tmp")
     temporary.write_text(json.dumps(value, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.replace(path)
+    atomic_replace(temporary, path)
 
 
 def replace_image_analysis_section(text: str, analysis: dict[str, object], analysis_sha256: str) -> str:

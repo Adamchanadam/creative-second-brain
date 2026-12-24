@@ -21,6 +21,12 @@ _projection_lock_guard = threading.Lock()
 _projection_locks: dict[str, threading.Lock] = {}
 _projection_lock_state = threading.local()
 CATALOGUE_PROJECTION_LOCK_WAIT_SECONDS = 3.0
+
+
+class ReaderBusy(ValueError):
+    """Another writer held the reader pages for the whole wait; nothing was changed."""
+
+
 _CATALOGUE_PROJECTION_LOCK_POLL_SECONDS = 0.05
 
 def brand_content(logo_href=None):
@@ -149,7 +155,7 @@ def catalogue_projection_lock(output_dir):
     deadline = time.monotonic() + CATALOGUE_PROJECTION_LOCK_WAIT_SECONDS
     remaining = deadline - time.monotonic()
     if remaining <= 0 or not local_lock.acquire(timeout=remaining):
-        raise ValueError('reader projection lock timed out; existing readers were kept')
+        raise ReaderBusy('reader projection lock timed out; existing readers were kept')
     handle = None
     locked = False
     try:
@@ -173,7 +179,7 @@ def catalogue_projection_lock(output_dir):
                     raise
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise ValueError('reader projection lock timed out; existing readers were kept') from error
+                    raise ReaderBusy('reader projection lock timed out; existing readers were kept') from error
                 time.sleep(min(_CATALOGUE_PROJECTION_LOCK_POLL_SECONDS, remaining))
         held.add(lock_key)
         handle.seek(0)
@@ -200,6 +206,10 @@ def catalogue_projection_lock(output_dir):
 
 def atomic_reader_write(page, document: str) -> None:
     """Publish a complete reader document in one replacement, never by truncation."""
+    try:  # here, not at the top: the page style is also loaded from this file alone, without the other tools
+        from tools.atomic_replace import atomic_replace
+    except ModuleNotFoundError:
+        from atomic_replace import atomic_replace  # type: ignore
     page = Path(page)
     pending = page.with_name('.' + page.name + '.' + uuid4().hex + '.reader-pending')
     try:
@@ -207,10 +217,12 @@ def atomic_reader_write(page, document: str) -> None:
             stream.write(document)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(pending, page)
+        atomic_replace(pending, page)
     finally:
-        if pending.exists():
-            pending.unlink()
+        try:
+            pending.unlink(missing_ok=True)
+        except PermissionError:
+            pass   # a left-over pending file is harmless; raising here would hide what really happened
 
 
 def _active_compiler_job_for_source(root: Path, source_id: str) -> bool:
@@ -251,7 +263,7 @@ def refresh_current_reader_visuals(vault, *, root=None):
     for page in pages:
         source = page.read_text(encoding='utf-8')
         _catalogue_document(page, source)
-        active = {'index.html': 'overview', 'knowledge.html': 'knowledge', 'thinking.html': 'thinking'}.get(page.name, 'thinking' if page.parts[-2:-1] == ('thinking',) else 'knowledge')
+        active = {'index.html': 'overview', 'knowledge.html': 'knowledge', 'thinking.html': 'thinking'}.get(page.name, 'thinking' if page.parent.name in ('thinking', 'notes') else 'knowledge')
         rendered = apply_theme(source, page, vault, active)
         # A no-op never needs receipt classification.  In particular, a
         # historical source drift must not make opening an unchanged reader
@@ -268,13 +280,14 @@ def refresh_current_reader_visuals(vault, *, root=None):
                 raise ValueError('completed outcome visual refresh requires the verified workspace root')
             changed_standard_outcomes.append((page, source, rendered))
         else:
-            ordinary_pages.append((page, source, rendered))
-    with catalogue_projection_lock(output):
-        for page, source, rendered in ordinary_pages:
-            if page.read_text(encoding='utf-8') != source:
-                raise ValueError('reader page changed during visual projection; existing content was not overwritten')
-            atomic_reader_write(page, rendered)
-            changed.append(str(page))
+            ordinary_pages.append((page, active))
+    for page, active in ordinary_pages:
+        with catalogue_projection_lock(output):  # page by page: a page that has to wait must not use up the other writers' time
+            current = page.read_text(encoding='utf-8')  # another writer may have published this page since the scan above
+            rendered = apply_theme(current, page, vault, active)
+            if rendered != current:
+                atomic_reader_write(page, rendered)
+                changed.append(str(page))
     try:
         from tools.compiler_worker_v2 import compiler_process_lock, refresh_completed_outcome
     except ModuleNotFoundError:

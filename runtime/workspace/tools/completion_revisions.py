@@ -7,11 +7,14 @@ original hash, exact accepted bytes, reason, and immutable supporting evidence.
 from __future__ import annotations
 import hashlib
 import json
-import os
 import copy
 import re
 from pathlib import Path
 
+try:
+    from tools.atomic_replace import atomic_replace
+except ModuleNotFoundError:
+    from atomic_replace import atomic_replace  # type: ignore
 try:
     from .path_budget import PathBudgetError, assert_generated_path
 except ImportError:
@@ -661,7 +664,7 @@ def revoke_source_attachment_revision(root, package, record_path, pointer_before
         temporary = pointer.with_suffix(".rollback.tmp")
         with temporary.open("xb") as stream:
             stream.write(pointer_before)
-        os.replace(temporary, pointer)
+        atomic_replace(temporary, pointer)
     if record_path.is_file():
         record_path.unlink()
     folder = record_path.parent
@@ -686,7 +689,7 @@ def write_source_attachment_note(root, source_note_path, after_bytes):
     try:
         with temporary.open("xb") as stream:
             stream.write(after_bytes)
-        os.replace(temporary, source_note)
+        atomic_replace(temporary, source_note)
     finally:
         if temporary.exists():
             temporary.unlink()
@@ -726,7 +729,7 @@ def _accept_locked(root, package, completion, record):
     temp = inside(root, pointer.with_suffix('.tmp').relative_to(root).as_posix())
     with temp.open('x',encoding='utf-8',newline='\n') as f:
         json.dump(value,f,ensure_ascii=False,sort_keys=True,indent=2)
-    os.replace(temp,pointer)
+    atomic_replace(temp,pointer)
     read_current(root,package,completion)
     return target
 
@@ -743,7 +746,7 @@ def _save_json(path, value):
         if temporary.read_bytes() != data: raise ValueError('unowned transaction temporary file')
     else:
         with temporary.open('xb') as stream: stream.write(data)
-    os.replace(temporary, path)
+    atomic_replace(temporary, path)
 
 
 def _modules():
@@ -1316,7 +1319,7 @@ def apply_content_revision(root, journal_path, review_path, *, dry_run=False):
             if temporary.read_bytes() != candidate: raise ValueError('unowned compiler temporary file')
         else:
             with temporary.open('xb') as stream: stream.write(candidate)
-        os.replace(temporary,target)
+        atomic_replace(temporary,target)
     kp_path = inside(root,journal['kp_path'])
     kp = worker.read_json(kp_path)
     completion = worker.read_json(completion_path)
@@ -2199,7 +2202,7 @@ def _kp_atomic_write(path, data):
     temporary = path.with_name('.' + path.name + '.kp-writer.tmp')
     try:
         temporary.write_bytes(data)
-        os.replace(temporary, path)
+        atomic_replace(temporary, path)
     finally:
         if temporary.exists():
             temporary.unlink()

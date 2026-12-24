@@ -20,6 +20,10 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 try:
+    from tools.atomic_replace import atomic_replace
+except ModuleNotFoundError:
+    from atomic_replace import atomic_replace  # type: ignore
+try:
     from tools.workspace_paths import WorkspacePathError, bind_process_vault, configured_vault_relative_path, managed_vault_path, vault_path, vault_relative_path
 except ModuleNotFoundError:
     from workspace_paths import WorkspacePathError, bind_process_vault, configured_vault_relative_path, managed_vault_path, vault_path, vault_relative_path  # type: ignore
@@ -4732,7 +4736,7 @@ def write_research_reuse_application(
             staging_asset.write_bytes(source_asset.read_bytes())
             if staging_asset.read_bytes() != source_asset.read_bytes():
                 raise AdapterStop("blocked", "reuse trial asset staging readback failed")
-            os.replace(staging_asset, destination)
+            atomic_replace(staging_asset, destination)
             if destination.read_bytes() != source_asset.read_bytes():
                 raise AdapterStop("blocked", "reuse trial asset readback failed")
         if target.exists():
@@ -4745,7 +4749,7 @@ def write_research_reuse_application(
             staging.write_text(text, encoding="utf-8")
             if staging.read_text(encoding="utf-8") != text:
                 raise AdapterStop("blocked", "reuse application staging readback failed")
-            os.replace(staging, target)
+            atomic_replace(staging, target)
             if target.read_text(encoding="utf-8") != text:
                 raise AdapterStop("blocked", "reuse application readback failed")
             status = "written"
@@ -4887,8 +4891,7 @@ def concept_title_quality_issue(title: str) -> str:
     if len(title) <= 3:
         # Two or three Chinese characters can already name a concept (廟算、參與); an abbreviation or a bare connective cannot.
         named = re.fullmatch(r"[\u4e00-\u9fff]{2,3}", title) and title not in CONCEPT_TITLE_CONNECTIVES
-        if not named:
-            return "concept_title_too_short"
+        return "" if named else "concept_title_too_short"
     if len(title) > 48:
         return "concept_title_too_long"
     if title_has_bad_ending(title) and not title.endswith(CONCEPT_TITLE_WHOLE_WORD_ENDINGS):
@@ -5675,7 +5678,7 @@ def apply_reviewed_content_projection(root: Path, vault: Path, items: list[dict]
                 if temporary.read_bytes() != after: raise ValueError("unowned projection temporary file")
             else:
                 with temporary.open("xb") as stream: stream.write(after)
-            os.replace(temporary, target)
+            atomic_replace(temporary, target)
             if target.read_bytes() != after:
                 raise ValueError("content projection readback failed")
 

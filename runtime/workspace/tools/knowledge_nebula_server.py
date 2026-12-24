@@ -21,6 +21,10 @@ import webbrowser
 
 import knowledge_nebula as nebula
 try:
+    from tools.atomic_replace import atomic_replace
+except ModuleNotFoundError:
+    from atomic_replace import atomic_replace  # type: ignore
+try:
     import knowledge_cradle as cradle
 except ImportError:
     # A workspace copy whose managed files (brain.json) do not list knowledge_cradle.py yet still serves the reader, only without 星之搖籃.
@@ -92,7 +96,7 @@ def save_preferences(vault: Path, value: object) -> dict:
             handle.flush()
             os.fsync(handle.fileno())
         nebula.plain(temp)
-        os.replace(temp, path)
+        atomic_replace(temp, path)
     finally:
         if temp.exists():
             temp.unlink()
@@ -119,15 +123,7 @@ def save_constellations(vault: Path, value: object) -> dict:
             handle.flush()
             os.fsync(handle.fileno())
         nebula.plain(temp)
-        for attempt in range(20):   # Windows refuses the rename while another reader has the old file open for an instant: wait a moment and try again
-            try:
-                path = constellation_write_path(vault)
-                os.replace(temp, path)
-                break
-            except PermissionError:
-                if attempt == 19:
-                    raise
-                time.sleep(0.05)
+        atomic_replace(temp, path, check=lambda: constellation_write_path(vault))
     finally:
         if temp.exists():
             temp.unlink()

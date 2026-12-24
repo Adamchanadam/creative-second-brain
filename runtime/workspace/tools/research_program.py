@@ -19,6 +19,10 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 try:
+    from tools.atomic_replace import atomic_replace
+except ModuleNotFoundError:
+    from atomic_replace import atomic_replace  # type: ignore
+try:
     from tools.management_exclusion import assert_management_idle
 except ModuleNotFoundError:
     from management_exclusion import assert_management_idle  # type: ignore
@@ -116,7 +120,7 @@ def write_json(path: Path, value: dict[str, Any]) -> None:
     staging.write_text(encoded, encoding="utf-8")
     if staging.read_text(encoding="utf-8") != encoded:
         raise ProgramError("research program state readback failed")
-    os.replace(staging, path)
+    atomic_replace(staging, path)
 
 
 @contextmanager
@@ -2141,7 +2145,8 @@ def next_steps(root: Path, config: dict[str, Any], state: dict[str, Any], day: s
             if not any(action.get("status") == "completed" for action in searches):
                 limit = action_budget_limit(state, config, run, ACTION_LIMITS["search"])
                 if limit is not None and action_count(run, ACTION_LIMITS["search"], day) >= limit:
-                    notes.append(f"today's search budget is used up; search discovery {did} on the next research day, or release its slot")
+                    later = "" if allowance_for_run(state, run) else f"search discovery {did} on the next research day, or "  # an allowance ends with its day
+                    notes.append(f"today's search budget is used up; {later}release the slot of discovery {did}")
                     steps.append(reject)
                     continue
                 steps.append(next_step(

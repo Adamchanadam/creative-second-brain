@@ -23,6 +23,10 @@ import time
 from datetime import datetime
 
 try:
+    from tools.atomic_replace import atomic_replace
+except ModuleNotFoundError:
+    from atomic_replace import atomic_replace  # type: ignore
+try:
     from . import ask_second_brain as ask
     from . import thinking_archive
 except ImportError:
@@ -860,14 +864,7 @@ class Cradle:
             json.dump(value, handle, ensure_ascii=False, indent=1)
             handle.flush()
             os.fsync(handle.fileno())
-        for attempt in range(20):  # Windows can refuse the rename while a reader has the old file open for an instant
-            try:
-                os.replace(temp, path)
-                return
-            except PermissionError:
-                if attempt == 19:
-                    raise
-                time.sleep(0.05)
+        atomic_replace(temp, path)
 
     def _save_locked(self, job):
         self._write_json(self._job_dir(job["job_id"]) / "job.json", job)

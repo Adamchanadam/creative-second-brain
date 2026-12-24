@@ -76,11 +76,11 @@ class Item1Adapter(Scratch):
         self.assertEqual(adapter.source_ai_validation_field_gaps(self.root, [unanalysed])[0]["invalid_fields"], "ai_source_analysis_status")
 
     def test_short_concept_titles(self):
-        for title in ("廟算", "用間", "形與勢", "自由", "參與"):
+        for title in ("廟算", "用間", "形與勢", "自由", "參與", "超時", "折中"):
             self.assertEqual(adapter.concept_title_quality_issue(title), "", title)
         for title in ("術", "因為", "AI", "API"):
             self.assertEqual(adapter.concept_title_quality_issue(title), "concept_title_too_short", title)
-        for title in ("這個結論只能由", "應由", "需要", "涉及"):
+        for title in ("這個結論只能由", "團隊合作需要"):
             self.assertEqual(adapter.concept_title_quality_issue(title), "concept_title_bad_ending", title)
 
     def test_saved_image_review_survives_specification_edit(self):
@@ -199,6 +199,16 @@ class Item3Research(Scratch):
         steps, notes = research.next_steps(self.root, config, state, "2026-10-04")
         self.assertEqual([item["action"] for item in steps], ["reject-discovery"])
         self.assertIn("search budget is used up", " ".join(notes))
+        self.assertIn("on the next research day", " ".join(notes))
+        # A manual allowance is valid on its own day only, and has its own search limit.
+        run.update({"run_id": "RUN-NEXT", "manual_allowance_id": "ALLOW-1"})
+        state["manual_allowances"] = {"ALLOW-1": {"consumed_by_run_id": "RUN-NEXT", "limits": {"searches": 2}}}
+        self.assertEqual(step()["action"], "reserve-action")
+        state["manual_allowances"]["ALLOW-1"]["limits"]["searches"] = 1
+        steps, notes = research.next_steps(self.root, config, state, "2026-10-04")
+        self.assertEqual([item["action"] for item in steps], ["reject-discovery"])
+        self.assertNotIn("next research day", " ".join(notes))
+        del run["manual_allowance_id"]
         del config["budget"]
         run["actions"] = [{"status": "reserved", "action": "search", "action_id": "SEARCH-1", "discovery_id": "DISC-ONE"}]
         self.assertEqual(step()["action"], "complete-action")

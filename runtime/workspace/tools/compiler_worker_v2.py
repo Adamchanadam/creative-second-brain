@@ -21,6 +21,10 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from tools.atomic_replace import atomic_replace
+except ModuleNotFoundError:
+    from atomic_replace import atomic_replace  # type: ignore
+try:
     from tools.management_exclusion import assert_management_idle
 except ModuleNotFoundError:
     from management_exclusion import assert_management_idle  # type: ignore
@@ -617,7 +621,7 @@ def write_json(path: Path, payload: dict[str, Any]) -> None:
         raise CompilerWorkerV2Error(str(exc)) from exc
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary.write_text(text, encoding="utf-8")
-    temporary.replace(path)
+    atomic_replace(temporary, path)
 
 
 def write_bytes(path: Path, payload: bytes) -> None:
@@ -629,7 +633,7 @@ def write_bytes(path: Path, payload: bytes) -> None:
         raise CompilerWorkerV2Error(str(exc)) from exc
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary.write_bytes(payload)
-    temporary.replace(path)
+    atomic_replace(temporary, path)
 
 
 def read_json(path: Path) -> dict[str, Any]:
@@ -7460,7 +7464,7 @@ def refresh_completed_outcome(
                    and latest.get("generator_sha256") == generator_hash
                    and latest.get("reason") == "rebuild derived reader page from unchanged verified vault content")
         if pending and observed_hash in {latest.get("previous_sha256"), expected_hash}:
-            if observed_hash != expected_hash: os.replace(candidate, target)
+            if observed_hash != expected_hash: atomic_replace(candidate, target)
             else: candidate.unlink()
             completed_receipt_readback(root, package, kp_path, kp)
             return {"status": "ready", "page": portable,
@@ -7510,7 +7514,7 @@ def refresh_completed_outcome(
     # A pending record plus candidate is recoverable after interruption; no old
     # completion hash is rewritten to manufacture ingestion acceptance.
     write_json(revision_path, record)
-    os.replace(candidate, target)
+    atomic_replace(candidate, target)
     completed_receipt_readback(root, package, kp_path, kp)
     return {"status": "ready", "page": portable, "revision_receipt": revision_path.relative_to(root).as_posix(),
             "source_and_images_unchanged": True, "original_completion_preserved": True,
@@ -8328,9 +8332,9 @@ def reopen_contract_defect_infographic_attempts(
     prior_ledger_sha256 = sha256_bytes(ledger_path.read_bytes())
     prior_action_sha256 = sha256_bytes(action_path.read_bytes()) if action_path.exists() else ""
     archived_assets = archive_contract_defect_assets(package, ledger, reopen_index)
-    ledger_path.replace(archive_path)
+    atomic_replace(ledger_path, archive_path)
     if action_archive_path is not None:
-        action_path.replace(action_archive_path)
+        atomic_replace(action_path, action_archive_path)
     receipt = {
         "schema_version": INFOGRAPHIC_CONTRACT_DEFECT_REOPEN_SCHEMA_VERSION,
         "status": "reopened",
@@ -11034,7 +11038,7 @@ def command_imagegen_migrate_unstarted_prompt_version(args: argparse.Namespace) 
         if archived_action.exists() and archived_action.read_bytes() != action_before:
             raise CompilerWorkerV2Error("unstarted prompt migration action archive differs")
         if not archived_action.exists():
-            action_path.replace(archived_action)
+            atomic_replace(action_path, archived_action)
         if not archived_action.is_file() or archived_action.read_bytes() != action_before:
             raise CompilerWorkerV2Error("unstarted prompt migration action archive readback failed")
     for prompt_path, old_prompt, new_prompt in prompt_updates:

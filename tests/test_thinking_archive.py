@@ -34,6 +34,119 @@ class ArchiveTests(unittest.TestCase):
     def save(self):
         return archive.archive_answer(self.vault, self.packet, self.answer, self.review)
 
+    @unittest.skipUnless(os.name == "nt", "only Windows refuses to replace an open file")
+    def test_a_reader_page_another_program_holds_for_an_instant_is_still_replaced(self):
+        page = Path(self.save()["reader"])
+        good = page.read_text(encoding="utf-8")
+        held = page.open("rb")  # as a virus scanner or an indexer does
+        threading.Timer(.3, held.close).start()
+        archive.atomic_reader_write(page, good + "<!-- new -->")
+        self.assertTrue(page.read_text(encoding="utf-8").endswith("<!-- new -->"))
+        self.assertEqual(list(page.parent.glob(".*.reader-pending")), [])
+
+    def test_a_file_that_cannot_be_written_just_now_keeps_the_last_good_reader(self):
+        page = Path(self.save()["reader"])
+        good = page.read_bytes()
+        real, refused = archive.note_reader, []
+
+        def refused_once(vault, note):
+            if not refused:
+                refused.append(note)
+                raise PermissionError("in use")
+            return real(vault, note)
+
+        with patch.object(archive, "note_reader", side_effect=refused_once):
+            rows = archive.export_records(self.vault, self.vault / "outcome-pages")
+        self.assertEqual(page.read_bytes(), good)
+        self.assertEqual(rows[0]["status"], "needs_review")
+        self.assertEqual(archive.export_records(self.vault, self.vault / "outcome-pages")[0]["status"], "ready")
+
+    def test_a_thinking_page_that_cannot_be_replaced_does_not_stop_the_others(self):
+        page = Path(self.save()["reader"])
+        page.write_bytes(page.read_bytes() + b"<!-- older -->")
+        real = archive.atomic_text
+        for refusal in (PermissionError("in use"), archive.ReaderBusy("another writer holds the lock")):
+            def refuse_this_page(vault, path, content):
+                if Path(path).name == page.name:
+                    raise refusal
+                return real(vault, path, content)
+
+            with self.subTest(refusal=type(refusal).__name__), patch.object(archive, "atomic_text", side_effect=refuse_this_page):
+                rows = archive.export_records(self.vault, self.vault / "outcome-pages")
+                self.assertEqual([row["status"] for row in rows], ["needs_review"])
+                self.assertTrue(page.read_bytes().endswith(b"<!-- older -->"))
+                page.rename(page.with_suffix(".aside"))
+                with self.assertRaises(type(refusal)):  # nothing to keep: a page that was never written is not reported
+                    archive.export_records(self.vault, self.vault / "outcome-pages")
+                page.with_suffix(".aside").rename(page)
+
+    def test_a_note_page_another_writer_holds_does_not_turn_the_thinking_page_into_an_error_page(self):
+        page = Path(self.save()["reader"])
+        good = page.read_bytes()
+        real, refused = archive.note_reader, []
+
+        def busy_once(vault, note):
+            if not refused:
+                refused.append(note)
+                raise archive.ReaderBusy("another writer holds the lock")
+            return real(vault, note)
+
+        with patch.object(archive, "note_reader", side_effect=busy_once):
+            archive.export_records(self.vault, self.vault / "outcome-pages")
+        self.assertEqual(page.read_bytes(), good)
+
+    def test_a_page_published_during_a_visual_refresh_is_kept_and_gets_the_current_style(self):
+        import reader_shell
+        self.save()
+        notes = sorted((self.vault / "outcome-pages" / "notes").glob("N-*.html"))
+        self.assertGreater(len(notes), 1)
+        for page in notes:
+            page.write_text(page.read_text(encoding="utf-8").replace("creative-brain-reader:", "older-reader:", 1), encoding="utf-8")
+        real, written = reader_shell.atomic_reader_write, []
+
+        def write(page, document):
+            real(page, document)
+            if not written:  # another program publishes the last page while the first one is being styled
+                notes[-1].write_text(notes[-1].read_text(encoding="utf-8").replace("</main>", "newer</main>", 1), encoding="utf-8")
+            written.append(page)
+
+        with patch.object(reader_shell, "atomic_reader_write", side_effect=write):
+            reader_shell.refresh_current_reader_visuals(self.vault, root=self.root)
+        last = notes[-1].read_text(encoding="utf-8")
+        self.assertIn("newer</main>", last)
+        self.assertNotIn("older-reader:", last)
+
+    def test_other_writers_get_a_turn_between_the_pages_of_a_visual_refresh(self):
+        import reader_shell
+        self.save()
+        notes = sorted((self.vault / "outcome-pages" / "notes").glob("N-*.html"))
+        stale = [page for page in notes + [self.vault / "outcome-pages" / "thinking.html"]]
+        for page in stale:
+            page.write_text(page.read_text(encoding="utf-8").replace("creative-brain-reader:", "older-reader:", 1), encoding="utf-8")
+        real, held, writes = reader_shell.catalogue_projection_lock, [], []
+
+        def counted(output):
+            held.append(0)
+            return real(output)
+
+        def write(page, document):
+            held[-1] += 1
+            writes.append(page)
+
+        with patch.object(reader_shell, "catalogue_projection_lock", side_effect=counted), patch.object(reader_shell, "atomic_reader_write", side_effect=write):
+            reader_shell.refresh_current_reader_visuals(self.vault, root=self.root)
+        self.assertGreater(len(writes), 1)
+        self.assertEqual(max(held), 1)
+
+    def test_a_visual_refresh_leaves_a_current_note_reader_alone(self):
+        """Both writers of a note page mark the same navigation item; otherwise every rebuild rewrites every note page twice."""
+        import reader_shell
+        self.save()
+        pages = {page: page.read_bytes() for page in (self.vault / "outcome-pages" / "notes").glob("N-*.html")}
+        self.assertTrue(pages)
+        reader_shell.refresh_current_reader_visuals(self.vault, root=self.root)
+        self.assertEqual({page: page.read_bytes() for page in pages}, pages)
+
     def lock(self):
         path = self.vault / "thinking" / f'{self.packet["session_id"]}.lock'
         path.parent.mkdir(exist_ok=True)

@@ -18,11 +18,15 @@ from urllib.parse import quote, unquote, urlsplit
 from uuid import uuid4
 
 try:
+    from tools.atomic_replace import atomic_replace
+except ModuleNotFoundError:
+    from atomic_replace import atomic_replace  # type: ignore
+try:
     from . import thought_analysis as thinking
-    from .reader_shell import apply_theme, atomic_reader_write, catalogue_projection_lock, guide_for
+    from .reader_shell import ReaderBusy, apply_theme, atomic_reader_write, catalogue_projection_lock, guide_for
 except ImportError:
     import thought_analysis as thinking
-    from reader_shell import apply_theme, atomic_reader_write, catalogue_projection_lock, guide_for
+    from reader_shell import ReaderBusy, apply_theme, atomic_reader_write, catalogue_projection_lock, guide_for
 
 SCHEMA = 'thinking_record_v1'
 ID = re.compile(r'ASK-[0-9a-f]{32}')
@@ -192,7 +196,7 @@ def atomic_text(vault: Path, path: Path, content: str):
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temp, path)
+        atomic_replace(temp, path)
     finally:
         if temp.exists():
             temp.unlink()
@@ -364,10 +368,21 @@ def export_records(vault: Path, output_dir: Path) -> list[dict]:
                                            record['review'], return_url='../thinking.html', navigation=nav)
             row.update(title=record['packet']['question'], summary=record['answer']['analysis']['thesis'], updated_at=record['created_at'])
         except (ValueError, KeyError, TypeError, AttributeError, OSError) as error:
+            if isinstance(error, (OSError, ReaderBusy)) and page.is_file():
+                # A file that cannot be read or written just now says nothing about the record: keep the last good reader.
+                warnings.append('暫時未能更新這一頁，保留上一版：' + str(error))
+                row['status'] = 'needs_review'
+                rows.append(row)
+                continue
             warnings.append('保存內容未通過完整性核對：' + str(error))
             content = '<!doctype html><meta charset="utf-8"><h1>此思考紀錄需要核對</h1><p>' + html.escape(warnings[-1]) + '</p><a href="../thinking.html">返回思考紀錄</a>'
+        try:
+            atomic_text(vault, page, apply_theme(content, page, vault, 'thinking'))
+        except (OSError, ReaderBusy) as error:
+            if not page.is_file():
+                raise
+            warnings.append('暫時未能更新這一頁，保留上一版：' + str(error))
         row['status'] = 'needs_review' if warnings else 'ready'
-        atomic_text(vault, page, apply_theme(content, page, vault, 'thinking'))
         rows.append(row)
     reader_dir = safe(vault, output_dir/'thinking')
     if reader_dir.exists():

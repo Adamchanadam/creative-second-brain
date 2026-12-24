@@ -19,6 +19,10 @@ import unicodedata
 from urllib.parse import quote
 
 try:
+    from tools.atomic_replace import atomic_replace
+except ModuleNotFoundError:
+    from atomic_replace import atomic_replace  # type: ignore
+try:
     from .obsidian_idea_retrieval import read_markdown, NOTE_LINK_RE
     from .workspace_paths import bind_process_vault, configured_vault_path, vault_path
     from .knowledge_nebula_layout import arrange
@@ -609,7 +613,7 @@ def build(root, output=None):
         target.parent.mkdir(parents=True,exist_ok=True)
         temp=target.with_name(target.name+'.tmp-'+str(os.getpid()))
         with temp.open('x',encoding='utf-8',newline='\n') as f:f.write(page)
-        os.replace(temp,target)
+        atomic_replace(temp,target)
     return dict(status='updated' if changed else 'unchanged',output=target.relative_to(root).as_posix(),sources=data['sourceCount'],concepts=data['ideaCount'],edges=len(data['edges']),snapshot=data['snapshot'],warnings=data['warnings'],bytes=len(page.encode()),seconds=round(time.perf_counter()-started,3),sha256=digest(target))
 
 def main():

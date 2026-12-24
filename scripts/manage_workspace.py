@@ -1,6 +1,6 @@
 """Transactional manager for Public runtime ownership in an existing workspace."""
 from __future__ import annotations
-import argparse, hashlib, json, os, re, shutil, sys, uuid
+import argparse, hashlib, json, os, re, shutil, sys, time, uuid
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -749,7 +749,11 @@ def stage(target,tid,data,role,fail=False):
         p.parent.mkdir(parents=True,exist_ok=True)
         with p.open("xb") as h: h.write(data); h.flush(); os.fsync(h.fileno())
     if fail: raise ManagerError("test interruption after stage")
-    os.replace(p,target)
+    for attempt in range(20):   # as tools/atomic_replace.py: Windows refuses while another program holds either file for an instant
+        try: os.replace(p,target); break
+        except PermissionError:
+            if os.name!="nt" or attempt==19: raise
+            time.sleep(.05)
     if sha(target)!=expected: raise ManagerError("target replacement hash mismatch")
 def stage_path(target,tid,digest,role):
     p=target.with_name(f".{target.name}.brain-mgmt-{role}-{tid}-{digest[:20]}")
