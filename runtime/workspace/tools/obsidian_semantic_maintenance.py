@@ -70,25 +70,41 @@ class IdeaMatchRule:
     terms: tuple[str, ...]
 
 
-IDEA_MATCH_RULES: tuple[IdeaMatchRule, ...] = (
-    IdeaMatchRule("AI 採用與組織變化", "hub", "連到 Hub", ("AI 採用", "組織", "部署", "團隊", "顧問", "轉型", "consult", "enterprise")),
-    IdeaMatchRule("工具使用邊界", "hub", "連到 Hub", ("工具", "agent", "Agent", "MCP", "workflow", "流程", "委派", "失敗處理")),
-    IdeaMatchRule("個人知識管理與 2nd Brain", "hub", "連到 Hub", ("知識庫", "知識管理", "SSOT", "2nd Brain", "Obsidian", "記憶", "保存")),
-    IdeaMatchRule("品味與生活策展", "hub", "連到 Hub", ("品味", "生活", "策展", "候選", "選擇", "審美", "探索")),
-    IdeaMatchRule("學習方法與記憶", "hub", "連到 Hub", ("學習", "記憶", "理解", "提取", "溫書", "創作")),
-    IdeaMatchRule("效率 vs 品味", "tension", "形成取捨", ("效率", "速度", "商品化", "更快", "產出", "scale")),
-    IdeaMatchRule("自動化 vs 人的判斷", "tension", "形成取捨", ("自動化", "AI", "Agent", "人的判斷", "Human", "問責", "judgment")),
-    IdeaMatchRule("保存資料 vs 改變行動", "tension", "形成取捨", ("保存", "行動", "落地", "採納", "改變", "驗證", "SSOT")),
-    IdeaMatchRule("工具越多 vs 系統越亂", "tension", "形成取捨", ("工具", "流程", "複雜", "失敗", "維護", "多工具")),
-    IdeaMatchRule("快速答案 vs 深層理解", "tension", "形成取捨", ("答案", "理解", "慢讀", "追問", "學習", "記得")),
-    IdeaMatchRule("偏好可驗證的完成證據", "taste_signal", "品味線索", ("可驗證", "證據", "讀回", "完成", "追溯", "驗收")),
-    IdeaMatchRule("偏好低摩擦但可追溯的工具流程", "taste_signal", "品味線索", ("低摩擦", "可追溯", "自然留下", "融入日常", "工具流程")),
-    IdeaMatchRule("抗拒只有噱頭的 AI 展示", "taste_signal", "品味線索", ("噱頭", "熱門", "新奇", "展示", "不能落地", "反平台")),
-    IdeaMatchRule("如何選擇 AI 工具", "application_scene", "可應用於", ("選 AI 工具", "評估 AI", "採用 AI", "工具是否值得")),
-    IdeaMatchRule("如何判斷一篇內容值得入庫", "application_scene", "可應用於", ("值得入庫", "入庫", "收藏", "採用判斷", "information gain")),
-    IdeaMatchRule("如何建立個人品味候選池", "application_scene", "可應用於", ("候選池", "候選", "探索", "推薦", "品味候選")),
-    IdeaMatchRule("如何設計 Obsidian 知識網", "application_scene", "可應用於", ("Obsidian", "graph", "知識網", "關聯圖", "語義圖")),
-)
+IDEA_RULES_PATH = "_registry/idea_match_rules.json"
+
+
+def load_idea_rules(vault: Path) -> tuple[list[IdeaMatchRule], str | None]:
+    try:
+        raw = (vault / IDEA_RULES_PATH).read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return [], None
+    except (OSError, UnicodeError):
+        return [], f"{IDEA_RULES_PATH}: cannot read as UTF-8"
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        return [], f"{IDEA_RULES_PATH}: invalid JSON"
+    if not isinstance(data, list):
+        return [], f"{IDEA_RULES_PATH}: expected an array"
+    rules: list[IdeaMatchRule] = []
+    seen: set[str] = set()
+    for index, item in enumerate(data, 1):
+        prefix = f"{IDEA_RULES_PATH}: item {index}"
+        if not isinstance(item, dict) or set(item) != {"title", "idea_type", "relation", "terms"}:
+            return [], f"{prefix}: expected title, idea_type, relation and terms"
+        if any(not isinstance(item[key], str) or not item[key].strip() for key in ("title", "idea_type", "relation")):
+            return [], f"{prefix}: title, idea_type and relation must be non-empty strings"
+        if item["idea_type"] not in IDEA_TYPES:
+            return [], f"{prefix}: invalid idea_type"
+        if not isinstance(item["terms"], list) or not item["terms"] or any(
+            not isinstance(term, str) or not term.strip() for term in item["terms"]
+        ):
+            return [], f"{prefix}: terms must be a non-empty array of non-empty strings"
+        if item["title"] in seen:
+            return [], f"{prefix}: duplicate title"
+        seen.add(item["title"])
+        rules.append(IdeaMatchRule(item["title"], item["idea_type"], item["relation"], tuple(item["terms"])))
+    return rules, None
 
 
 def main() -> int:
@@ -158,25 +174,36 @@ def run_acceptance(
     weekly = build_weekly_organizing_receipt(vault=vault, max_review_items=max_review_items)
     new_content = build_new_content_candidates_receipt(vault=vault, recent_limit=recent_limit, source_ids=source_ids)
     five_question = run_five_question_acceptance(vault=vault, output_dir=output_dir / "retrieval_check", write_receipts=False)
-    status = "ready" if weekly["status"] == "ready" and new_content["status"] == "ready" and five_question["status"] == "ready" else "needs_review"
+    status = "ready" if (weekly["status"] == "ready" and new_content["status"] == "ready"
+                         and not new_content.get("idea_rules_error")
+                         and five_question["status"] in {"ready", "not_configured"}) else "needs_review"
     result: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "receipt_type": "stage_4_5_completion",
         "status": status,
         "generated_at": now_text(),
         "vault": str(vault),
-        "completion_claim": "Stage 4.5 creative 2nd Brain mechanism is ready when weekly organizing, new-content coupling, and five-question retrieval are all ready.",
+        "completion_claim": ("Weekly organizing and new-content coupling are ready. Five-question retrieval is counted only when this workspace has set its own questions."
+                             if status == "ready" else "Not ready: see the parts that need review."),
         "truth_boundary": truth_boundary(),
         "weekly_organizing": compact_weekly_status(weekly),
         "new_content_coupling": compact_new_content_status(new_content),
         "five_question_retrieval": {
             "status": five_question["status"],
+            "counted": five_question["status"] != "not_configured",
+            "configuration_path": five_question["configuration_path"],
             "ready_count": five_question["ready_count"],
             "needs_bridge_count": five_question["needs_bridge_count"],
             "insufficient_evidence_count": five_question["insufficient_evidence_count"],
+            "questions": [{key: receipt[key] for key in ("question_id", "question", "status", "missing_or_weak_links")} for receipt in five_question["receipts"]],
         },
         "remaining_living_backlog": weekly["organizing_queue"],
     }
+    result["new_content_coupling"]["configuration_path"] = IDEA_RULES_PATH
+    if new_content.get("idea_rules_error"):
+        result["new_content_coupling"]["configuration_error"] = new_content["idea_rules_error"]
+    if five_question.get("configuration_error"):
+        result["five_question_retrieval"]["configuration_error"] = five_question["configuration_error"]
     if write_receipts:
         result["weekly_receipt_path"] = write_receipt(output_dir, "weekly_organizing.json", weekly)
         result["new_content_receipt_path"] = write_receipt(output_dir, "new_content_candidates.json", new_content)
@@ -225,13 +252,14 @@ def build_weekly_organizing_receipt(*, vault: Path, max_review_items: int) -> di
 
 
 def build_new_content_candidates_receipt(*, vault: Path, recent_limit: int, source_ids: list[str], application_paths: list[Path] | None = None) -> dict[str, Any]:
+    rules, rules_error = load_idea_rules(vault)
     notes = unique_notes(load_concept_notes(vault))
     applications = load_application_records(vault, paths=application_paths)
     selected = select_application_records(applications, recent_limit=recent_limit, source_ids=source_ids)
-    rows = [new_content_candidate_row(app, notes) for app in selected]
+    rows = [new_content_candidate_row(app, notes, rules) for app in selected]
     ready_statuses = {"candidate_ready", "no_reusable_idea_declared"}
     status = "ready" if rows and all(row["candidate_status"] in ready_statuses for row in rows) else "needs_review"
-    return {
+    receipt = {
         "schema_version": SCHEMA_VERSION,
         "receipt_type": "new_content_candidates",
         "status": status,
@@ -246,9 +274,12 @@ def build_new_content_candidates_receipt(*, vault: Path, recent_limit: int, sour
         "records": rows,
         "truth_boundary": truth_boundary(),
     }
+    if rules_error:
+        receipt["idea_rules_error"] = rules_error
+    return receipt
 
 
-def new_content_candidate_row(app: ApplicationRecord, notes: list[Any]) -> dict[str, Any]:
+def new_content_candidate_row(app: ApplicationRecord, notes: list[Any], rules: list[IdeaMatchRule]) -> dict[str, Any]:
     fields = app.fields
     source_id = str(fields.get("source_id") or "").strip()
     source_note = str(fields.get("source_note") or "").strip()
@@ -264,7 +295,7 @@ def new_content_candidate_row(app: ApplicationRecord, notes: list[Any]) -> dict[
             {"title": item["name"], "reason": item["reason"], "evidence": item["evidence"],
              "kp_id": item["kp_id"], "status": "candidate_only"}
             for item in declared if isinstance(item, dict) and all(item.get(key) for key in ("name", "reason", "evidence", "kp_id"))]
-    idea_matches = idea_matches_for_text(text, notes)
+    idea_matches = idea_matches_for_text(text, notes, rules)
     bridge_candidates = build_bridge_candidates(app, idea_matches)
     explicit_no_reusable = has_explicit_no_reusable_signal(fields)
     if concept_candidates or bridge_candidates:
@@ -316,11 +347,11 @@ def concept_candidates_for_record(notes: list[Any], *, source_id: str, source_no
     return sorted(candidates, key=lambda row: sort_text(row["title"]))
 
 
-def idea_matches_for_text(text: str, notes: list[Any]) -> list[dict[str, str]]:
+def idea_matches_for_text(text: str, notes: list[Any], rules: list[IdeaMatchRule]) -> list[dict[str, str]]:
     existing = {note.title: note for note in notes}
     matches: list[dict[str, str]] = []
     normalized = normalize(text)
-    for rule in IDEA_MATCH_RULES:
+    for rule in rules:
         note = existing.get(rule.title)
         if not note:
             continue
@@ -602,6 +633,9 @@ def print_result(result: dict[str, Any], json_mode: bool) -> None:
         print(f"weekly: {result['weekly_organizing']['status']}")
         print(f"new_content: {result['new_content_coupling']['status']}")
         print(f"five_question: {result['five_question_retrieval']['status']}")
+        for part in ("new_content_coupling", "five_question_retrieval"):
+            if result[part].get("configuration_error"):
+                print(f"{part} configuration error: {result[part]['configuration_error']}")
 
 
 if __name__ == "__main__":

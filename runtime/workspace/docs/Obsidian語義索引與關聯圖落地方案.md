@@ -168,13 +168,13 @@ Bridge 需由至少一份正式 source、application、回饋事件或人工整�
 
 新增材料介紹不等於論證已自洽：還須核對結論是否回答原題、各段採用同一個詞義、證據與假設是否混寫、由觀察到結論的中間步驟是否足夠、反方和限制是否被後段推翻。資料不足時具體說明未知，不用流暢文字掩蓋缺口。
 
-覆核者只看原始材料及輸出成品，不能借助作者聊天補意。新答案 review 加 `standalone_check: {verdict, referents, scope, coherence}`（OPS 尚未檢查，見上）：分別記錄能否解出材料與指代、能否分辨資料性質及適用條件、論證與摘要／圖是否一致；寫具體核對理由，`verdict` 為 accept 或 revise。任何 revise 均須修正後重新覆核。機器只檢查欄位、材料綁定與版本，不可能以字數、禁詞或自填 accept 證明理解。
+覆核者只看原始材料及輸出成品，不能借助作者聊天補意。新答案 review 加 `standalone_check: {verdict, referents, scope, coherence}`（程式現時不檢查這一欄，由覆核者自行遵守）：分別記錄能否解出材料與指代、能否分辨資料性質及適用條件、論證與摘要／圖是否一致；寫具體核對理由，`verdict` 為 accept 或 revise。任何 revise 均須修正後重新覆核。機器只檢查欄位、材料綁定與版本，不可能以字數、禁詞或自填 accept 證明理解。
 
-HTML、Markdown 和目錄同用這份已覆核內容。背景及材料介紹預設可見；保留完整原問題及來源快照供查核。歷史紀錄不自動補寫或重簽覆核；缺少這層品質資料時保留原文並標待核對（OPS 的 `thinking_archive.py` 尚未實作此標示），重新取材後以新身份保存修訂答案。
+HTML、Markdown 和目錄同用這份已覆核內容。背景及材料介紹隨答案保存，閱讀頁現時不顯示；保留完整原問題及來源快照供查核。歷史紀錄不自動補寫或重簽覆核；缺少這層品質資料時保留原文，程式現時不會自動標示待核對；重新取材後以新身份保存修訂答案。
 
 #### `thinking_v2` 資料契約
 
-`analysis` 含上述 `reader_context`（OPS 尚未檢查）、`schema: thinking_v2`、`thesis`（本題整體回答）、`insights`（0–3 個充分展開的判斷）。每項包含：
+`analysis` 含上述 `reader_context`（程式現時不檢查，由作者自行核對）、`schema: thinking_v2`、`thesis`（本題整體回答）、`insights`（0–3 個充分展開的判斷）。每項包含：
 
 | 欄位 | 要承載的內容 |
 |---|---|
@@ -216,7 +216,7 @@ HTML、Markdown 和目錄同用這份已覆核內容。背景及材料介紹預�
 
 新問題重新取材。選定外部材料入庫仍用 `intake-handoff`，suitability 的 taste／level／claims／novelty 各需 suitable 和理由，再走正式 Compiler Worker 全文及寫入流程。候選、answer 與短摘錄均不是來源全文，沒有正式完成憑證不稱已入庫。
 
-回歸入口：`tests/ask_second_brain.py`、`tests/thought_analysis.py`、`tests/test_thinking_archive.py`、`tests/test_thinking_map.py`；閱讀樣式與導航另見成果頁設計。
+回歸入口（只在附有 `tests/` 的開發工作區，安裝包不含）：`tests/ask_second_brain.py`、`tests/thought_analysis.py`、`tests/test_thinking_archive.py`、`tests/test_thinking_map.py`；閱讀樣式與導航另見成果頁設計。
 
 #### 全域只讀查詢（`brain-ask`；欄位、入口、只讀邊界與安裝的唯一規則位置）
 
@@ -240,9 +240,9 @@ HTML、Markdown 和目錄同用這份已覆核內容。背景及材料介紹預�
 
 `tools/obsidian_idea_retrieval.py` 只讀 Vault 筆記及正式 registry。單題 `--query "問題" --json` 不依賴固定題庫。輸出保留問題、命中 idea、必讀筆記、record IDs、`問題 → idea → concept → record`、答案材料、弱連結及 bridge backlog。狀態為 `ready`、`needs_bridge` 或 `insufficient_evidence`。
 
-可攜版沒有預填個人問題。使用者需做 workspace 級提取驗收時，在 Vault `_registry/retrieval_questions.json` 保存 JSON array；每項含 `question_id`、`question`、`seed_title`、`purpose`，問題及入口應來自自己的已入庫資料。未配置時回 `not_configured`，不能套入舊使用者題庫或假稱 ready。
+產品沒有預填個人問題。使用者需做 workspace 級提取驗收時，在 Vault `_registry/retrieval_questions.json` 保存恰好五項的 JSON array；每項只含 `question_id`（英文字母、數字、底線或連字號，最多 64 個字元，不可重複）、`question`、`seed_title`（入口筆記的名稱）、`purpose`，問題及入口應來自自己的已入庫資料。沒有這個檔時回 `not_configured`，整理結果把五題標為未設定、不計入總結果；不能套入別人的題庫或假稱 ready。檔案格式不符時列出原因並要求覆核，不影響單題查詢、深入思考及入庫。入口筆記改名或不存在時，單題查詢照常按內容找筆記；五題驗收報 `insufficient_evidence` 並列出該名稱。
 
-正式五題驗收固定五條自選問題，每條 receipt 包含 `question`、`status`、`retrieval_path`、`must_read_notes`、`record_ids`、`answer_summary`、`missing_or_weak_links`、`bridge_backlog`、`generated_at`。至少三題 ready，其餘最多為 needs_bridge；任何 insufficient_evidence 都不能稱提取功能通過。receipt 在 outputs，不放 concepts。合成 fixture 可驗機制，但不代替使用者自己的題庫驗收。
+正式五題驗收固定五條自選問題，每條 receipt 包含 `question`、`status`、`retrieval_path`、`must_read_notes`、`record_ids`、`answer_summary`、`missing_or_weak_links`、`bridge_backlog`、`generated_at`。一題 ready，須由入口筆記沿連線找到主題樞紐、取捨、品味線索、應用場景及概念五類筆記中至少四類，有來源紀錄，而且沒有斷掉的連結；只找到概念筆記便是 needs_bridge。入庫自動產生的概念頁全屬概念類，其餘四類要在整理時逐步建立，所以剛設定五題的知識庫通常先是要覆核；`tidy` 的 `questions` 逐題列出狀態及欠缺。至少三題 ready，其餘最多為 needs_bridge；任何 insufficient_evidence 都不能稱提取功能通過。receipt 在 outputs，不放 concepts。合成 fixture 可驗機制，但不代替使用者自己的題庫驗收。
 
 ## 6. 週期整理與新增內容接合
 
@@ -252,7 +252,9 @@ HTML、Markdown 和目錄同用這份已覆核內容。背景及材料介紹預�
 
 新增來源完成後，APP保留同輪分析的可重用概念／idea 候選、明確無候選或仍待判斷，不能用缺值冒充明確無候選。沒有跨來源洞見、缺個人脈絡或拒絕採納，不等於來源沒有可重用的單源概念。橋接候選須有實際證據及 candidate_only；「未建立」等佔位字、主題相似或採納理由不能充作橋接證據。沒有脈絡便保留未知，不硬湊關係；正式 graph link 只在有證據的整理／人工覆核後寫入。
 
-`--weekly-organize --write-receipts --check --json` 產生整理隊列；獨立核對用 `--new-content-candidates --source-id <id> --output-dir <新候選證據目錄> --write-receipts --check --json`，只選指定來源，不覆寫已綁完成收據的歷史候選。首次入庫與正式修訂均由 rail 自動接合；目前候選的選讀與同交易恢復只見 [Compiler §6](Compiler%20Worker與Knowledge%20Package設計及驗收規格.md#6-workercheckpoint-與完成)，不例行重跑。`--acceptance` 合併整理、新內容候選及已配置五題證據；未配置或沒有足夠真實資料時，不宣稱整個個人知識網 ready。
+產品不附帶任何主題。工作區可選擇在 Vault `_registry/idea_match_rules.json` 保存自己的主題配對規則：JSON array，每項只含 `title`、`idea_type`（`hub`、`tension`、`taste_signal` 或 `application_scene`）、`relation`（自訂的關係說明；候選一律標為需要查證）及 `terms`（非空文字清單）。應用紀錄出現其中一個 term、本身已有跨來源洞見或品味線索，而知識庫已有同名筆記，才提出橋接候選；沒有這個檔便沒有這類候選。檔案格式不符時不使用任何規則、不阻擋入庫，整理結果列出原因並要求覆核。
+
+`--weekly-organize --write-receipts --check --json` 產生整理隊列；獨立核對用 `--new-content-candidates --source-id <id> --output-dir <新候選證據目錄> --write-receipts --check --json`，只選指定來源，不覆寫已綁完成收據的歷史候選。首次入庫與正式修訂均由 rail 自動接合；目前候選的選讀與同交易恢復只見 [Compiler §6](Compiler%20Worker與Knowledge%20Package設計及驗收規格.md#6-workercheckpoint-與完成)，不例行重跑。`--acceptance` 合併整理、新內容候選及已設定的五題證據。未設定題目時，五題為 `not_configured`、`counted=false`，總結果只代表整理及新內容接合，不代表提取驗收通過；沒有足夠真實資料時，不宣稱整個個人知識網 ready。
 
 ## 7. Maps、設定與安全
 

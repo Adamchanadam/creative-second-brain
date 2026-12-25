@@ -67,38 +67,38 @@ class ConceptNote:
     knowledge_point_records: list[str]
 
 
-STANDARD_QUESTIONS: tuple[StandardQuestion, ...] = (
-    StandardQuestion(
-        "Q01_ai_tool_selection",
-        "我應如何選 AI 工具？",
-        "如何選擇 AI 工具",
-        "驗證工具選擇問題能同時回到 hub、tension、taste signal、concept 和 record。",
-    ),
-    StandardQuestion(
-        "Q02_content_intake_value",
-        "如何判斷一篇內容值得入庫？",
-        "如何判斷一篇內容值得入庫",
-        "驗證入庫判斷不只看摘要，而能回到 information gain、行動用途和品味線索。",
-    ),
-    StandardQuestion(
-        "Q03_taste_preference_signal",
-        "甚麼內容會反映我的品味偏好？",
-        "品味與生活策展",
-        "驗證品味問題能找回 taste signal、生活場景、拒絕邊界與來源證據。",
-    ),
-    StandardQuestion(
-        "Q04_taste_candidate_pool",
-        "如何建立個人品味候選池？",
-        "如何建立個人品味候選池",
-        "驗證候選池問題能由 application scene 連回品味 hub 與採納證據。",
-    ),
-    StandardQuestion(
-        "Q05_learning_creation_traps",
-        "我現在學習／創作應避開甚麼陷阱？",
-        "學習方法與記憶",
-        "驗證學習與創作問題能回到 tension、學習 concept 和可提取行動。",
-    ),
-)
+QUESTIONS_PATH = "_registry/retrieval_questions.json"
+
+
+def load_questions(vault: Path) -> tuple[list[StandardQuestion] | None, str | None]:
+    try:
+        raw = (vault / QUESTIONS_PATH).read_text(encoding="utf-8-sig")
+    except FileNotFoundError:
+        return None, None
+    except (OSError, UnicodeError):
+        return None, f"{QUESTIONS_PATH}: cannot read as UTF-8"
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None, f"{QUESTIONS_PATH}: invalid JSON"
+    if not isinstance(data, list) or len(data) != 5:
+        return None, f"{QUESTIONS_PATH}: expected an array of five items"
+    keys = {"question_id", "question", "seed_title", "purpose"}
+    seen: set[str] = set()
+    questions: list[StandardQuestion] = []
+    for index, item in enumerate(data, 1):
+        prefix = f"{QUESTIONS_PATH}: item {index}"
+        if not isinstance(item, dict) or set(item) != keys:
+            return None, f"{prefix}: expected question_id, question, seed_title and purpose"
+        if any(not isinstance(item[key], str) or not item[key].strip() for key in keys):
+            return None, f"{prefix}: fields must be non-empty strings"
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", item["question_id"]):
+            return None, f"{prefix}: invalid question_id"
+        if item["question_id"].casefold() in seen:
+            return None, f"{prefix}: duplicate question_id"
+        seen.add(item["question_id"].casefold())
+        questions.append(StandardQuestion(**item))
+    return questions, None
 
 SECTION_PRIORITY = (
     "連到 Hub",
@@ -150,7 +150,11 @@ def main() -> int:
 def retrieve_question(*, query: str, vault: Path, question_id: str = "", seed_title: str = "") -> dict[str, Any]:
     notes = load_concept_notes(vault)
     source_registry, kp_registry = load_record_registries(vault)
-    selected_seed_title = seed_title or seed_for_query(query)
+    selected_seed_title = seed_title
+    if not selected_seed_title:
+        # A configured entry note that was renamed or withdrawn must not hide the notes this question can still find.
+        configured = seed_for_query(query, vault)
+        selected_seed_title = configured if configured in notes else ""
     seed = notes.get(selected_seed_title) if selected_seed_title else best_note_for_query(notes, query)
     generated_at = datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z")
 
@@ -205,7 +209,8 @@ def retrieve_question(*, query: str, vault: Path, question_id: str = "", seed_ti
 def run_five_question_acceptance(*, vault: Path, output_dir: Path, write_receipts: bool) -> dict[str, Any]:
     receipts: list[dict[str, Any]] = []
     receipt_paths: list[str] = []
-    for item in STANDARD_QUESTIONS:
+    questions, configuration_error = load_questions(vault)
+    for item in questions or []:
         receipt = retrieve_question(query=item.question, vault=vault, question_id=item.question_id, seed_title=item.seed_title)
         receipt["acceptance_purpose"] = item.purpose
         if write_receipts:
@@ -215,12 +220,14 @@ def run_five_question_acceptance(*, vault: Path, output_dir: Path, write_receipt
     ready_count = sum(1 for receipt in receipts if receipt["status"] == "ready")
     needs_bridge_count = sum(1 for receipt in receipts if receipt["status"] == "needs_bridge")
     insufficient_count = sum(1 for receipt in receipts if receipt["status"] == "insufficient_evidence")
-    status = "ready" if ready_count >= 3 and insufficient_count == 0 else "needs_review"
+    status = ("needs_review" if configuration_error else "not_configured") if questions is None else (
+        "ready" if ready_count >= 3 and insufficient_count == 0 else "needs_review")
     result = {
         "schema_version": ACCEPTANCE_SCHEMA_VERSION,
         "status": status,
         "generated_at": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z"),
         "vault": str(vault),
+        "configuration_path": QUESTIONS_PATH,
         "acceptance_rule": "五條問題全部有 receipt；至少三條 ready，其餘最多 needs_bridge；任何 insufficient_evidence 都不可升級。",
         "ready_count": ready_count,
         "needs_bridge_count": needs_bridge_count,
@@ -228,6 +235,8 @@ def run_five_question_acceptance(*, vault: Path, output_dir: Path, write_receipt
         "receipt_paths": receipt_paths,
         "receipts": receipts,
     }
+    if configuration_error:
+        result["configuration_error"] = configuration_error
     if write_receipts:
         result["summary_path"] = write_receipt(output_dir, "five_question_acceptance.json", result)
     return result
@@ -796,9 +805,10 @@ def prior_kps_for_note(
     return picked if limit is None else picked[:limit]
 
 
-def seed_for_query(query: str) -> str:
+def seed_for_query(query: str, vault: Path) -> str:
     normalized = normalize_text(query)
-    for item in STANDARD_QUESTIONS:
+    questions, _ = load_questions(vault)
+    for item in questions or []:
         if normalize_text(item.question) == normalized:
             return item.seed_title
     return ""

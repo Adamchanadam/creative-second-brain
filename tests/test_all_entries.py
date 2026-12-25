@@ -22,7 +22,8 @@ SINGLE_PASS_ENTRIES = ("brain-url", "brain-text", "brain-image", "brain-infograp
 
 def run(*items: str, cwd: Path, expected: int = 0) -> str:
     result = subprocess.run([PYTHON, "-B", *items], cwd=cwd, text=True,
-                            encoding="utf-8", errors="replace", capture_output=True)
+                            encoding="utf-8", errors="replace", capture_output=True,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if result.returncode != expected:
         raise AssertionError("expected exit " + str(expected) + ": " + " ".join(items) + "\n" + result.stdout + result.stderr)
     return result.stdout
@@ -100,6 +101,30 @@ def main() -> int:
     assert "candidates: 0" in create
     tidy = json.loads(run(str(brain), "tidy", "--acceptance", "--check", "--json", cwd=workspace, expected=1))
     assert tidy["status"] == "needs_review"
+
+    # A different owner's small baking vault can pass without private questions.
+    vault = workspace / "My Notes"
+    notes = {
+        "麵團發酵": ("基本發酵決定麵包的組織。", "烘焙溫度"),
+        "烘焙溫度": ("爐溫影響上色與膨脹。", "麵團發酵"),
+        "酸種養護": ("定時餵養令酸種保持活性。", "麵團發酵"),
+    }
+    for title, (one_liner, link) in notes.items():
+        (vault / "concepts" / f"{title}.md").write_text(
+            f'---\ntitle: "{title}"\ntype: concept\nsource_records:\n  - "KS-VS-9001"\n'
+            f'application_records:\n  - "APP-KS-VS-9001"\n---\n\n## 一句話\n\n{one_liner}\n\n'
+            f'## 相關概念\n\n- [[concepts/{link}|{link}]]\n', encoding="utf-8")
+    application = vault / "applications" / "2026" / "12" / "APP-KS-VS-9001.md"
+    application.parent.mkdir(parents=True, exist_ok=True)
+    application.write_text('---\ntitle: "家庭麵包試做"\ntype: application\nsource_id: "KS-VS-9001"\n'
+                           'created: "2026-12-24"\nadoption_reason: "想掌握麵團發酵"\n---\n\n麵團發酵與烘焙溫度。\n', encoding="utf-8")
+    tidy = json.loads(run(str(brain), "tidy", "--acceptance", "--check", "--json", cwd=workspace))
+    assert tidy["status"] == "ready"
+    assert tidy["five_question_retrieval"]["status"] == "not_configured"
+    assert tidy["five_question_retrieval"]["counted"] is False
+    for title in notes:
+        (vault / "concepts" / f"{title}.md").unlink()
+    application.unlink()
 
     version = json.loads((workspace / "brain.json").read_text(encoding="utf-8"))["package_version"]
     home_paths = {
