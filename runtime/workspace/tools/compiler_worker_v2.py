@@ -11554,6 +11554,7 @@ def command_project(args: argparse.Namespace) -> int:
             })
             write_v2_job(root, job)
             outcome = generate_incremental_outcome(root, vault, str(source["source_id"]))
+    commit_home = outcome.pop('home', job.get('commit_home'))
     portable_outcome = portable_tool_result(
         outcome,
         root=root,
@@ -11571,6 +11572,7 @@ def command_project(args: argparse.Namespace) -> int:
         "status": "committing",
         "commit_stage": "reader_quality_pending",
         "commit_outcome": portable_outcome,
+        "commit_home": commit_home,
         "updated_at": iso_now(),
     })
     write_v2_job(root, job)
@@ -11778,6 +11780,14 @@ def command_project(args: argparse.Namespace) -> int:
         "concept_graph": concept_graph,
         "outcome": outcome,
     })
+    if commit_home:
+        try:
+            from .workspace_home_renderer import reader_notice
+        except ImportError:
+            from workspace_home_renderer import reader_notice
+        result['home'] = commit_home
+        notice = reader_notice(commit_home)
+        if notice: result['reader_notice'] = notice
     if current_pointer:
         result["infographic_current_pointer"] = current_pointer
     print(json.dumps(result, ensure_ascii=False))

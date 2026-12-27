@@ -1,5 +1,6 @@
 """Shared offline reader identity and navigation. No data or catalogue writes."""
 from contextlib import contextmanager
+from datetime import datetime, timezone
 from pathlib import Path
 import errno
 import html
@@ -8,7 +9,6 @@ import os
 import re
 import threading
 import time
-from uuid import uuid4
 from urllib.parse import quote
 
 VERSION = 'creative-brain-reader/1'
@@ -51,9 +51,25 @@ def theme_css():
     return Path(__file__).with_name('reader_theme.css').read_text(encoding='utf-8')
 
 
-def apply_visual(document, mode='reader'):
+def site_header_css():
+    css = Path(__file__).with_name('reader_visual.css').read_text(encoding='utf-8')
+    return css.split('/* site header */', 1)[1].split('/* end site header */', 1)[0]
+
+
+def apply_visual(document, mode):
     """One shared offline style/passage, including home and unchanged nebula content."""
-    if mode not in ('reader', 'home', 'nebula'):
+    if mode == 'desk':
+        document=re.sub(r'<script id="brain-reader-passage">.*?</script>', '', document, flags=re.S)
+        document=re.sub(r' data-brain-visual="[^"]*"', '', document)
+        if not re.search(r'<html(?=[ >])', document):
+            document='<html>'+document
+        document=re.sub(r'<html(?=[ >])', '<html data-brain-visual="desk"', document, count=1)
+        script=Path(__file__).with_name('reader_passage.js').read_text(encoding='utf-8')
+        layer='<script id="brain-reader-passage">'+script+'</script>'
+        if '</head>' in document:
+            return document.replace('</head>', layer+'</head>', 1)
+        return re.sub(r'<body\b', lambda _:layer+'<body', document, count=1)
+    if mode not in ('home', 'nebula'):
         raise ValueError('unknown reader visual mode')
     document=re.sub(r'<style id="brain-reader-visual">.*?</style>', '', document, flags=re.S)
     document=re.sub(r'<script id="brain-reader-passage">.*?</script>', '', document, flags=re.S)
@@ -62,6 +78,8 @@ def apply_visual(document, mode='reader'):
         document='<html>'+document
     document=re.sub(r'<html(?=[ >])', '<html data-brain-visual="'+mode+'"', document, count=1)
     css=Path(__file__).with_name('reader_visual.css').read_text(encoding='utf-8')
+    if mode == 'home':
+        css=css[css.index('/* Mode boundary only.'):]
     script=Path(__file__).with_name('reader_passage.js').read_text(encoding='utf-8')
     layer='<style id="brain-reader-visual">'+css+'</style><script id="brain-reader-passage">'+script+'</script>'
     if '</head>' in document:
@@ -85,42 +103,94 @@ def logo_for(vault):
             if candidate.is_file(): return candidate
     return None
 
+
+def site_header(destinations, active=''):
+    """Shared four destinations, with the same icons in every surface."""
+    icons = {
+        'guide': '<path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+        'knowledge': '<path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3"/>',
+        'thinking': '<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.8 1-2.5A6 6 0 0 0 12 3z"/>',
+        'nebula': '<path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"/>',
+    }
+    names = {'guide': '工作首頁', 'knowledge': '知識成果', 'thinking': '思考紀錄', 'nebula': '知識星雲'}
+    links = []
+    for key in ('guide', 'knowledge', 'thinking', 'nebula'):
+        if not destinations.get(key):
+            continue
+        links.append('<a class="brain-nav" href="' + html.escape(destinations[key], quote=True) + '" aria-label="' + names[key] + '" title="' + names[key] + '"' + (' aria-current="page"' if active == key else '') + '><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[key] + '</svg><span>' + names[key] + '</span></a>')
+    return '<nav class="fs-nav" id="brain-site-nav" aria-label="主要導航">' + ''.join(links) + '</nav>'
+
+def write_shell(output_dir):
+    """Write the shared reader assets once, preserving a locked previous copy."""
+    folder = Path(output_dir)
+    failures = []
+    here = Path(__file__)
+    for name, content in (('reader-shell.css', theme_css() + here.with_name('reader_visual.css').read_text(encoding='utf-8')),
+                          ('reader-shell.js', here.with_name('reader_passage.js').read_text(encoding='utf-8'))):
+        target = folder / name
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            try:
+                same = target.read_bytes() == content.encode('utf-8')
+            except OSError:
+                same = False
+            if not same:
+                atomic_reader_write(target, content)
+        except OSError as error:
+            failures.append({'file': str(target), 'reason': '檔案正被其他程式使用或不可寫入' if isinstance(error, PermissionError) else (error.strerror or '')})
+    return failures
+
+
 def apply_theme(document, page, vault, active=''):
     """Idempotent visual/navigation projection; original content stays intact."""
     page,vault=Path(page).absolute(),Path(vault).absolute()
     def href(target): return html.escape(quote(os.path.relpath(target,page.parent).replace('\\','/'),safe='/'),quote=True)
     guide=guide_for(vault)
-    destinations=[('overview','成果總覽',vault/'outcome-pages/index.html'),('knowledge','知識成果',vault/'outcome-pages/knowledge.html'),('thinking','思考紀錄',vault/'outcome-pages/thinking.html')]
-    if (vault/'outcome-pages/nebula.html').is_file():
-        destinations.append(('nebula','知識星雲',vault/'outcome-pages/nebula.html'))
-    if guide: destinations.insert(0,('guide','工作首頁',guide))
-    nav=''.join('<a class="brain-nav" href="'+href(target)+'"'+(' aria-current="page"' if key==active else '')+'>'+label+'</a>' for key,label,target in destinations)
+    destinations={'knowledge':vault/'outcome-pages/knowledge.html','thinking':vault/'outcome-pages/thinking.html','nebula':vault/'outcome-pages/nebula.html'}
+    if guide: destinations['guide']=guide
+    nav=site_header({key: html.unescape(href(target)) for key,target in destinations.items()}, 'knowledge' if active == 'overview' else active)
     example=vault.parent.name=='examples'
     label='合成示例 · 並非你的正式知識庫' if example else '仰望知識的星空，讓想法相遇。'
     logo=logo_for(vault)
     logo_href=quote(os.path.relpath(logo,page.parent).replace('\\','/'),safe='/') if logo else None
-    sidebar='<aside id="brain-site-nav" class="brain-sidebar" aria-label="專案導航"><a class="brain-brand" href="'+href(guide or destinations[0][2])+'">'+brand_content(logo_href)+'</a><nav>'+nav+'</nav><small class="brain-note">'+label+'</small></aside>'
-    document=re.sub(r'<style id="brain-reader-theme">.*?</style>','',document,flags=re.S)
+    search_path = vault/'outcome-pages/reader-search.js'
+    nebula = vault/'outcome-pages/nebula.html'
+    # Every article and thinking record is a star of its own; note pages and catalogues are not.
+    star_id = page.name.removesuffix('_outcome.html') if page.name.endswith('_outcome.html') else page.stem if page.parent.name == 'thinking' else ''
+    star = '<div class="brain-star-wrap"><a class="brain-star-link" href="' + href(nebula) + '?star=' + quote(star_id, safe='') + '"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 2l2.2 7.8L22 12l-7.8 2.2L12 22l-2.2-7.8L2 12l7.8-2.2z"/></svg>在知識星雲打開</a></div>' if star_id else ''
+    brand = ('<img src="'+html.escape(logo_href,quote=True)+'" alt="">' if logo_href else '')+'<b>'+BRAND_NAME+'</b>'
+    sidebar='<aside class="brain-sidebar fs-bar" data-brain-shell="site" data-search="'+href(search_path)+'" data-nebula="'+href(nebula)+'" data-catalog="'+href(destinations['knowledge'])+'"><a class="fs-brand" href="'+href(guide or destinations['knowledge'])+'">'+brand+'</a>'+nav+'<div class="fs-tools"></div></aside>'+star
+    document=re.sub(r'<style id="brain-reader-(?:theme|visual)">.*?</style>|<script id="brain-reader-passage">.*?</script>|<link id="brain-shell-css"[^>]*><script id="brain-shell-js"[^>]*></script>','',document,flags=re.S)
     document=re.sub(r'<style id="brain-reader-assets">.*?</style>','',document,flags=re.S)
     document=re.sub(r'<aside id="brain-site-nav".*?</aside>','',document,flags=re.S)
-    style='<style id="brain-reader-theme">'+theme_css()+'</style>'
+    document=re.sub(r'<aside class="brain-sidebar(?: fs-bar)?" data-brain-shell="site"[^>]*>.*?</aside>(?:(?:<a class="brain-star-link"[^>]*>.*?</a>)|(?:<div class="brain-star-wrap">.*?</div>))?','',document,flags=re.S)
     stardust = logo.parent / 'gold-silver-stardust.png' if logo else None
     if stardust and stardust.is_file():
         stardust_href = quote(os.path.relpath(stardust, page.parent).replace('\\','/'), safe='/')
         assets = '<style id="brain-reader-assets">:root{--brain-stardust:url(\''+stardust_href+'\');}</style>'
     else:
         assets = '<style id="brain-reader-assets">:root{--brain-stardust:none;}</style>'
-    if '</head>' in document: document=document.replace('</head>',style+assets+'</head>',1)
-    elif re.search(r'<body\b', document): document=re.sub(r'<body\b',lambda _:style+assets+'<body',document,count=1)
-    elif '<main' in document: document=document.replace('<main',style+assets+'<body><main',1)
-    else: document=style+assets+'<body>'+document
+    if re.search(r'</head\s*>', document, re.I): document=re.sub(r'</head\s*>',lambda m:assets+m.group(),document,count=1,flags=re.I)
+    elif re.search(r'<body\b', document, re.I): document=re.sub(r'<body\b',lambda m:assets+m.group(),document,count=1,flags=re.I)
+    elif '<main' in document: document=document.replace('<main',assets+'<body><main',1)
+    else: document=assets+'<body>'+document
     def body(match):
         tag=match.group(0)
         if 'brain-reader' not in tag:
             if 'class="' in tag: tag=tag.replace('class="','class="brain-reader ',1)
             else: tag=tag[:-1]+' class="brain-reader">'
         return tag+sidebar
-    return apply_visual(product_footer(re.sub(r'<body\b[^>]*>',body,document,count=1)))
+    document = product_footer(re.sub(r'<body\b[^>]*>',body,document,count=1,flags=re.I))
+    document = re.sub(r' data-brain-visual="[^"]*"', '', document)
+    if not re.search(r'<html(?=[ >])', document): document = '<html>' + document
+    document = re.sub(r'<html(?=[ >])', '<html data-brain-visual="reader"', document, count=1)
+    standard = vault / 'outcome-pages'
+    folder = standard if page.is_relative_to(standard) else (page.parent.parent if page.parent.name in ('notes', 'thinking', 'canvases') else page.parent)
+    base = quote(os.path.relpath(folder, page.parent).replace('\\', '/'), safe='/')
+    links = '<link id="brain-shell-css" rel="stylesheet" href="' + base + '/reader-shell.css"><script id="brain-shell-js" src="' + base + '/reader-shell.js"></script>'
+    if re.search(r'</head\s*>', document, re.I):
+        return re.sub(r'</head\s*>', lambda m: links+m.group(), document, count=1, flags=re.I)
+    return re.sub(r'<body\b', lambda m: links+m.group(), document, count=1, flags=re.I)
 
 
 def _catalogue_document(page: Path, document: str) -> None:
@@ -207,22 +277,10 @@ def catalogue_projection_lock(output_dir):
 def atomic_reader_write(page, document: str) -> None:
     """Publish a complete reader document in one replacement, never by truncation."""
     try:  # here, not at the top: the page style is also loaded from this file alone, without the other tools
-        from tools.atomic_replace import atomic_replace
+        from tools.atomic_replace import atomic_text
     except ModuleNotFoundError:
-        from atomic_replace import atomic_replace  # type: ignore
-    page = Path(page)
-    pending = page.with_name('.' + page.name + '.' + uuid4().hex + '.reader-pending')
-    try:
-        with pending.open('x', encoding='utf-8', newline='\n') as stream:
-            stream.write(document)
-            stream.flush()
-            os.fsync(stream.fileno())
-        atomic_replace(pending, page)
-    finally:
-        try:
-            pending.unlink(missing_ok=True)
-        except PermissionError:
-            pass   # a left-over pending file is harmless; raising here would hide what really happened
+        from atomic_replace import atomic_text  # type: ignore
+    atomic_text(page, document)
 
 
 def _active_compiler_job_for_source(root: Path, source_id: str) -> bool:
@@ -236,7 +294,17 @@ def _active_compiler_job_for_source(root: Path, source_id: str) -> bool:
         if (job.get('schema_version') == 'compiler_worker_v2_job_v1'
                 and job.get('source_id') == source_id
                 and job.get('status') in {'running', 'awaiting_imagegen', 'committing'}):
-            return True
+            try:
+                updated = job_path.stat().st_mtime
+                if job.get('updated_at'):
+                    parsed = datetime.fromisoformat(job['updated_at'].replace('Z', '+00:00'))
+                    if parsed.tzinfo is None:
+                        parsed = parsed.replace(tzinfo=timezone.utc)
+                    updated = max(updated, parsed.timestamp())
+                if time.time() - updated <= 14 * 86400:
+                    return True
+            except (OSError, ValueError, TypeError, OverflowError):
+                return True  # An unreadable timestamp is not proof that a job is old.
     return False
 
 
@@ -249,11 +317,13 @@ def refresh_current_reader_visuals(vault, *, root=None):
     """
     vault = Path(vault).resolve()
     output = vault / 'outcome-pages'
+    shell_failures = write_shell(output)
     patterns = ('index.html', 'knowledge.html', 'thinking.html', 'canvases.html',
                 'page-[0-9][0-9][0-9].html', '*_outcome.html',
                 'thinking/ASK-*.html', 'notes/N-*.html', 'canvases/canvas-*.html')
     pages = sorted({path for pattern in patterns for path in output.glob(pattern) if path.is_file()})
     changed = []
+    skipped = []
     ordinary_pages = []
     changed_standard_outcomes = []
     try:
@@ -261,9 +331,16 @@ def refresh_current_reader_visuals(vault, *, root=None):
     except ModuleNotFoundError:
         from outcome_page_generator import completed_v2_package_for_standard_outcome
     for page in pages:
-        source = page.read_text(encoding='utf-8')
+        try:
+            source = page.read_text(encoding='utf-8')
+        except (OSError, UnicodeError):
+            skipped.append(str(page))
+            continue
+        if not source.strip() and page.name not in CATALOG_PAGE_NAMES:
+            skipped.append(str(page))
+            continue
         _catalogue_document(page, source)
-        active = {'index.html': 'overview', 'knowledge.html': 'knowledge', 'thinking.html': 'thinking'}.get(page.name, 'thinking' if page.parent.name in ('thinking', 'notes') else 'knowledge')
+        active = {'index.html': 'knowledge', 'knowledge.html': 'knowledge', 'thinking.html': 'thinking'}.get(page.name, 'thinking' if page.parent.name == 'thinking' else 'knowledge')
         rendered = apply_theme(source, page, vault, active)
         # A no-op never needs receipt classification.  In particular, a
         # historical source drift must not make opening an unchanged reader
@@ -283,7 +360,11 @@ def refresh_current_reader_visuals(vault, *, root=None):
             ordinary_pages.append((page, active))
     for page, active in ordinary_pages:
         with catalogue_projection_lock(output):  # page by page: a page that has to wait must not use up the other writers' time
-            current = page.read_text(encoding='utf-8')  # another writer may have published this page since the scan above
+            try:
+                current = page.read_text(encoding='utf-8')  # another writer may have published this page since the scan above
+            except (OSError, UnicodeError):
+                skipped.append(str(page))
+                continue
             rendered = apply_theme(current, page, vault, active)
             if rendered != current:
                 atomic_reader_write(page, rendered)
@@ -310,10 +391,16 @@ def refresh_current_reader_visuals(vault, *, root=None):
                 if _active_compiler_job_for_source(Path(root), source_id):
                     continue
                 with catalogue_projection_lock(output):
-                    if page.read_text(encoding='utf-8') != source:
+                    try:
+                        current = page.read_text(encoding='utf-8')
+                    except (OSError, UnicodeError):
+                        skipped.append(str(page))
+                        continue
+                    if current != source:
                         raise ValueError('reader page changed during visual projection; existing content was not overwritten')
                     atomic_reader_write(page, rendered)
                     changed.append(str(page))
         except SystemExit as exc:
             raise ValueError(str(exc)) from exc
-    return {'status': 'ready', 'pages_scanned': len(pages), 'visual_pages_reprojected': len(changed)}
+    return {'status': 'ready', 'pages_scanned': len(pages), 'visual_pages_reprojected': len(changed),
+            'skipped_pages': skipped, 'shell_failures': shell_failures}

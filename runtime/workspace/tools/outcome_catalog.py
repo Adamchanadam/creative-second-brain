@@ -44,7 +44,7 @@ SOURCE_TYPES = {
 def write_catalog_pages(
     entries: list[dict], output_dir: Path, page_size: int, thinking: list[dict] | None = None, *, vault: Path | None = None,
     research_topics: list[dict] | None = None, research_materials: list[dict] | None = None,
-    research_snapshot: str | None = None,
+    research_snapshot: str | None = None, shell_report: list | None = None,
 ) -> list[Path]:
     """Write the overview and two catalogue surfaces.
 
@@ -65,9 +65,12 @@ def write_catalog_pages(
     )
     paths = [destination / name for name in CATALOG_PAGES]
     try:
-        from .reader_shell import apply_theme, atomic_reader_write, catalogue_projection_lock
+        from .reader_shell import apply_theme, atomic_reader_write, catalogue_projection_lock, write_shell
     except ImportError:
-        from reader_shell import apply_theme, atomic_reader_write, catalogue_projection_lock
+        from reader_shell import apply_theme, atomic_reader_write, catalogue_projection_lock, write_shell
+    shell_failures = write_shell(destination)
+    if shell_report is not None:
+        shell_report.extend(shell_failures)
     with catalogue_projection_lock(destination):
         for path, content in zip(paths, payloads):
             content = apply_theme(content, path, vault or destination.parent, {'index':'overview'}.get(path.stem,path.stem))

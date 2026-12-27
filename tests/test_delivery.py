@@ -244,8 +244,10 @@ def main() -> int:
     assert {str(fields.get("concept")) for fields in graph_concepts} == {"資料保存 vs 立即行動的取捨", "如何把知識變成可用的工作流程"}
     compiler_source = (workspace / "tools" / "compiler_worker_v2.py").read_text(encoding="utf-8")
     assert "project_concept_graph_for_sources(vault, {str(source[\"source_id\"])})" in compiler_source
+    home_before = (workspace / "index.html").read_bytes()
     refresh = json.loads(run(str(brain), "guide", cwd=work))
-    assert refresh["status"] == "home_refreshed" and refresh["writes"] == 1
+    home_after = (workspace / "index.html").read_bytes()
+    assert refresh["status"] == "home_refreshed" and refresh["writes"] == int(home_before != home_after)
     workspace_home = BeautifulSoup((workspace / "index.html").read_text(encoding="utf-8"), "html.parser")
     assert_prompts(workspace_home, "public-command-")
     guide_skill = (workspace / ".agents" / "skills" / "brain-guide" / "SKILL.md").read_text(encoding="utf-8")

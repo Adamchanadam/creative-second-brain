@@ -25,6 +25,7 @@ def render_fixture(*, asset_mode: str, asset_srcs: list[str], source_original_im
         knowledge_points=[{"knowledge_point": "先提取再核對", "definition": "低壓回想可用來練習提取。"}],
         asset_srcs=asset_srcs,
         supplementary_asset_srcs=[],
+        source_attachment_entries=[],
         source_original_image_src=source_original_image_src,
         case_evidence_reproduction_url="",
         url_overview="來源內容可供閱讀與核對。",

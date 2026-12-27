@@ -101,7 +101,7 @@ class ArchiveTests(unittest.TestCase):
         notes = sorted((self.vault / "outcome-pages" / "notes").glob("N-*.html"))
         self.assertGreater(len(notes), 1)
         for page in notes:
-            page.write_text(page.read_text(encoding="utf-8").replace("creative-brain-reader:", "older-reader:", 1), encoding="utf-8")
+            page.write_text(page.read_text(encoding="utf-8").replace('<body', '<style id="brain-reader-theme">older-reader:</style><body', 1), encoding="utf-8")
         real, written = reader_shell.atomic_reader_write, []
 
         def write(page, document):
@@ -122,7 +122,7 @@ class ArchiveTests(unittest.TestCase):
         notes = sorted((self.vault / "outcome-pages" / "notes").glob("N-*.html"))
         stale = [page for page in notes + [self.vault / "outcome-pages" / "thinking.html"]]
         for page in stale:
-            page.write_text(page.read_text(encoding="utf-8").replace("creative-brain-reader:", "older-reader:", 1), encoding="utf-8")
+            page.write_text(page.read_text(encoding="utf-8").replace('<body', '<style id="brain-reader-theme">older-reader:</style><body', 1), encoding="utf-8")
         real, held, writes = reader_shell.catalogue_projection_lock, [], []
 
         def counted(output):

@@ -178,17 +178,25 @@ def lock(vault: Path, path: Path):
 def atomic_text(vault: Path, path: Path, content: str):
     path = safe(vault, path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists() and path.read_text(encoding='utf-8') == content:
-        return
     # Reader HTML is shared with the visual refresh.  Its whole output tree
     # uses the same OS lock, so a late shell refresh cannot restore an older
     # body over a newly generated thinking/note reader.
     reader_root = safe(vault, vault / 'outcome-pages')
     if path.suffix.lower() == '.html' and path.is_relative_to(reader_root):
-        with catalogue_projection_lock(reader_root):
-            if path.exists() and path.read_text(encoding='utf-8') == content:
+        try:
+            if path.read_bytes() == content.encode('utf-8'):
                 return
+        except OSError:
+            pass
+        with catalogue_projection_lock(reader_root):
+            try:
+                if path.read_bytes() == content.encode('utf-8'):
+                    return
+            except OSError:
+                pass
             atomic_reader_write(path, content)
+        return
+    if path.exists() and path.read_text(encoding='utf-8') == content:
         return
     temp = safe(vault, path.with_name(path.name + '.' + uuid4().hex + '.tmp'))
     try:
@@ -293,7 +301,7 @@ def note_reader(vault: Path, note: Path) -> Path:
 <main><nav><a id="back" href="../thinking.html">返回思考紀錄</a><a href="../index.html">成果總覽</a><a download href="'''+html.escape(source_url,quote=True)+'''">下載原筆記</a><a hidden id="obsidian">在 Obsidian 開啟</a></nav><h1>'''+html.escape(title)+'''</h1><small>目前筆記的閱讀快照 · '''+html.escape(relative)+''' · 重新整理目錄後更新</small><pre>'''+html.escape(body)+'''</pre></main>
 <script>const ret=new URLSearchParams(location.search).get('return');if(ret&&/^(thinking\\/ASK-[0-9a-f]{32}|thinking|index)\\.html$/.test(ret)){document.getElementById('back').href='../'+ret;document.getElementById('back').textContent='返回剛才的閱讀頁';}
 const original='''+json.dumps(source_url)+''';if(location.protocol==='file:'){const u=new URL(original,location.href);let p=decodeURIComponent(u.pathname);if(/^\\/[A-Za-z]:\\//.test(p))p=p.slice(1);if(u.hostname)p='//'+u.hostname+p;const a=document.getElementById('obsidian');a.href='obsidian://open?path='+encodeURIComponent(p);a.hidden=false;}</script></html>'''
-    atomic_text(vault, page, apply_theme(content, page, vault, 'thinking'))
+    atomic_text(vault, page, apply_theme(content, page, vault, 'knowledge'))
     return page
 
 
@@ -391,7 +399,10 @@ def export_records(vault: Path, output_dir: Path) -> list[dict]:
                 atomic_text(vault, old, missing_reader(vault, old, '原思考紀錄已不在目前集合'))
     for old in (output_dir/'notes').glob('N-*.html'):
         safe(vault, old)
-        meta = re.search(r'<meta name="vault-note" content="([^"]+)">', old.read_text(encoding='utf-8'))
+        try:
+            meta = re.search(r'<meta name="vault-note" content="([^"]+)">', old.read_text(encoding='utf-8'))
+        except (OSError, UnicodeError):
+            continue
         if not meta:
             continue
         try:
@@ -421,7 +432,7 @@ def portal_links(vault: Path, portal: Path) -> str:
     return '\n'.join(lines) + '\n'
 
 
-def refresh_nebula(vault: Path) -> dict:
+def refresh_nebula(vault: Path, shell_failures: list | None = None) -> dict:
     """Bring an already installed nebula up to date, so the new record appears in it as a new star.
 
     The record is already saved and exported when this runs, so no outcome of it can undo the record: a nebula that is not
@@ -433,11 +444,24 @@ def refresh_nebula(vault: Path) -> dict:
         except ImportError:
             from knowledge_nebula import refresh_installed
         result = refresh_installed(vault, vault/'outcome-pages')
+        try:
+            from .workspace_home_renderer import reader_notice
+        except ImportError:
+            from workspace_home_renderer import reader_notice
         if result is None:
-            return {'status': 'not_installed'}
+            answer = {'status': 'not_installed'}
+            notice = reader_notice({'shell_failures': shell_failures})
+            if notice: answer['reader_notice'] = notice
+            return answer
         if result.get('status') == 'paused':  # unregistered reader code: nothing was rebuilt, so this is not an update
-            return {'status': 'paused', 'reason': result['reason']}
-        return {'status': 'updated', 'changed': result['status'] == 'updated'}
+            notice = reader_notice({'status': 'kept', 'reason': result['reason'], 'shell_failures': shell_failures})
+            return {'status': 'paused', 'reason': result['reason'], 'reader_notice': notice}
+        answer = {'status': 'updated', 'changed': result['status'] == 'updated'}
+        home = dict(result.get('home') or {})
+        if shell_failures: home['shell_failures'] = shell_failures
+        notice = reader_notice(home)
+        if notice: answer['reader_notice'] = notice
+        return answer
     except Exception as error:  # the record and its readers stay as saved
         return {'status': 'refresh_failed', 'error': type(error).__name__ + ': ' + str(error)}
 
@@ -459,7 +483,7 @@ def archive_answer(vault: Path, packet: dict, answer: dict, review: dict) -> dic
     safe(vault, portal)
     # The installed nebula is refreshed once, below, after the readers exist (so the new star can link to its reader) and with
     # its outcome kept out of the record's fate; the catalogue refresh itself leaves it alone here.
-    refresh_outcome_index(vault=vault, output_dir=output, portal=portal, defer_nebula=True)
+    refreshed = refresh_outcome_index(vault=vault, output_dir=output, portal=portal, defer_nebula=True)
     key = packet['session_id']
     catalogue = (output/'thinking.html').read_text(encoding='utf-8')
     match = re.search(r'<script type="application/json" id="catalog-data">(.*?)</script>', catalogue, re.S)
@@ -483,8 +507,10 @@ def archive_answer(vault: Path, packet: dict, answer: dict, review: dict) -> dic
         boundary = guide.parent if guide and candidate.resolve() == guide.resolve() else vault
         target = safe(boundary, candidate)
         if not target.is_file():
+            if target.resolve() == (output/'nebula.html').resolve():
+                continue  # The shared destination can precede the first nebula build.
             raise ValueError('answer navigation target missing: ' + href)
     return {'status': 'complete', 'answer_id': key, 'record': str(record), 'note': str(record.with_suffix('.md')),
             'reader': str(reader), 'catalogue': str(output/'thinking.html'), 'portal': str(portal),
-            'nebula': refresh_nebula(vault),
+            'nebula': refresh_nebula(vault, refreshed.get('shell_failures')),
             'source_ingest_complete': False, 'epistemic_status': 'derived_reasoning'}

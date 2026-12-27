@@ -3,9 +3,28 @@ from __future__ import annotations
 
 import os
 import time
+from pathlib import Path
+from uuid import uuid4
 
 ATTEMPTS = 20
 WAIT_SECONDS = 0.05
+
+
+def atomic_text(target, text: str) -> None:
+    """Write a complete UTF-8 file beside its destination and replace it."""
+    target = Path(target)
+    pending = target.with_name('.' + target.name + '.' + uuid4().hex + '.reader-pending')
+    try:
+        with pending.open('x', encoding='utf-8', newline='\n') as stream:
+            stream.write(text)
+            stream.flush()
+            os.fsync(stream.fileno())
+        atomic_replace(pending, target)
+    finally:
+        try:
+            pending.unlink(missing_ok=True)
+        except PermissionError:
+            pass
 
 
 def atomic_replace(source, target, *, check=None) -> None:

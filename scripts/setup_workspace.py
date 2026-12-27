@@ -11,6 +11,7 @@ from pathlib import Path, PureWindowsPath
 from command_rules import COMMAND_ROLES, command_role, entry_kind, is_menu_command
 from package_paths import assert_plain_path
 from render_workspace_home import render as render_home
+from workspace_home_renderer import reader_notice
 from check_environment import check as check_environment
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -315,9 +316,12 @@ def main() -> int:
             if args.dry_run:
                 print(json.dumps({"status":"home_refresh_planned", "writes":0,
                                   "historical_notes_rewritten":False}, ensure_ascii=False, indent=2)); return 0
-            render_home(runtime=workspace, workspace=workspace, vault_rel=current["vault"],
+            result = render_home(runtime=workspace, workspace=workspace, vault_rel=current["vault"],
                         display_name=current["display_name"], package_version=current["package_version"])
-            print(json.dumps({"status":"home_refreshed", "writes":1, "historical_notes_rewritten":False}, ensure_ascii=False, indent=2)); return 0
+            answer = {"status":"home_kept" if result['status'] == 'kept' else "home_refreshed",
+                      "writes":int(result['status'] == 'updated'), "historical_notes_rewritten":False}
+            if result['status'] == 'kept': answer.update(reason=result['reason'], reader_notice=reader_notice(result))
+            print(json.dumps(answer, ensure_ascii=False, indent=2)); return 2 if result['status'] == 'kept' else 0
         if args.set_display_name:
             if not args.workspace or args.profile or args.vault or args.display_name or args.legacy_preview:
                 raise ValueError("set-display-name requires only --workspace and --set-display-name")
@@ -340,10 +344,12 @@ def main() -> int:
                                   "historical_notes_rewritten":False}, ensure_ascii=False, indent=2)); return 0
             current["display_name"] = display_name
             marker.write_bytes(workspace_config_bytes(current))
-            render_home(runtime=workspace, workspace=workspace, vault_rel=current["vault"],
+            result = render_home(runtime=workspace, workspace=workspace, vault_rel=current["vault"],
                         display_name=current["display_name"], package_version=current["package_version"])
-            print(json.dumps({"status":"display_name_updated", "writes":2,
-                              "historical_notes_rewritten":False}, ensure_ascii=False, indent=2)); return 0
+            answer = {"status":"display_name_updated", "writes":1 + int(result['status'] == 'updated'),
+                      "historical_notes_rewritten":False}
+            if result['status'] == 'kept': answer.update(reason=result['reason'], reader_notice=reader_notice(result))
+            print(json.dumps(answer, ensure_ascii=False, indent=2)); return 0
         if args.legacy_preview:
             legacy = json.loads(args.legacy_preview.read_text(encoding="utf-8"))
             if legacy.get("schema") != "creative_second_brain_workspace_v1" or legacy.get("version") != "1.4.5":
@@ -410,8 +416,9 @@ def main() -> int:
                   "runtime_python":sys.executable, "runtime_files":runtime_files, "entry_files":entry_files, "managed_files":managed_files, "owner_aliases":[],
                   "entry_contract":entry_contract(args.profile), "management":{"schema":"creative_second_brain_workspace_manager_v2", "control_directory":".brain-management", "package_binding":management_binding(), "private_exclusions": sorted(["knowledge-base-vault/", "inputs/", "outputs/", ".obsidian/", "connections/", "jobs/", "registry/", "receipts/", vault.relative_to(workspace).as_posix().rstrip("/") + "/", vault.relative_to(workspace).as_posix().rstrip("/") + "/.obsidian/"])}, "legacy_compatibility":"preview_only"}
         (workspace / "brain.json").write_bytes(workspace_config_bytes(config))
-        render_home(runtime=workspace, workspace=workspace, vault_rel=config["vault"], display_name=config["display_name"],
+        result = render_home(runtime=workspace, workspace=workspace, vault_rel=config["vault"], display_name=config["display_name"],
                     package_version=config["package_version"])
+        if result['status'] == 'kept': raise ValueError(result['reason'])
         # First installation only: create the advertised graph and real empty catalogues.
         # This runs after the new workspace marker and empty registries exist.
         from knowledge_nebula import build as build_nebula

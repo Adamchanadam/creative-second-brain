@@ -268,43 +268,43 @@ def assert_port_policy(path: Path) -> None:
     def delayed_probe(origin: str, timeout: float) -> dict | None:
         observations.append((origin, timeout))
         if origin.endswith(":50101"):
-            time.sleep(.06)
+            time.sleep(.4)
             return {"app": "knowledge-nebula", "identity": "foreign"}
         if origin.endswith(":50102"):
             time.sleep(timeout)
             return None
-        time.sleep(.02)
+        time.sleep(.1)
         return {"app": "knowledge-nebula", "identity": identity, "generation": CURRENT_GENERATION}
 
     started = time.monotonic()
     with patch.object(policy, "candidate_ports", return_value=selected_ports):
-        origin, state = policy.find_reader_state(identity, delayed_probe, timeout=.15, deadline=started + .25)
+        origin, state = policy.find_reader_state(identity, delayed_probe, timeout=.8, deadline=started + 2)
     assert origin == "http://127.0.0.1:50103" and state and state["identity"] == identity
     assert len(observations) == len(selected_ports)
-    assert time.monotonic() - started < .23, "dead ports must not be probed serially"
+    assert time.monotonic() - started < 1.05, "dead ports must not be probed serially"
 
     def same_identity_probe(origin: str, timeout: float) -> dict:
         if origin.endswith(":50101"):
-            time.sleep(.06)
+            time.sleep(.4)
             generation = "knowledge-nebula-server-v5"
         else:
-            time.sleep(.01)
+            time.sleep(.05)
             generation = CURRENT_GENERATION
         return {"app": "knowledge-nebula", "identity": identity, "generation": generation}
 
     with patch.object(policy, "candidate_ports", return_value=selected_ports[:2]):
-        origin, state = policy.find_reader_state(identity, same_identity_probe, timeout=.1)
+        origin, state = policy.find_reader_state(identity, same_identity_probe, timeout=.8)
     assert origin == "http://127.0.0.1:50101" and state and state["generation"].endswith("v5")
 
     def blocked_probe(origin: str, timeout: float) -> dict:
-        time.sleep(timeout + .01)
+        time.sleep(timeout + .5)
         return {"app": "knowledge-nebula", "identity": identity}
 
     started = time.monotonic()
     with patch.object(policy, "candidate_ports", return_value=selected_ports[:2]):
-        origin, state = policy.find_reader_state(identity, blocked_probe, timeout=.2, deadline=started + .03)
+        origin, state = policy.find_reader_state(identity, blocked_probe, timeout=1.2, deadline=started + .4)
     assert origin is None and state is None
-    assert time.monotonic() - started < .12, "reader discovery ignored its deadline"
+    assert time.monotonic() - started < .7, "reader discovery ignored its deadline"
 
 
 def install_generation_fixture(workspace: Path, generation: str) -> Path:

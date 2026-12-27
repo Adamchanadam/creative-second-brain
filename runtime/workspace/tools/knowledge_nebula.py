@@ -4,6 +4,7 @@ No network, vault mutation, inference of relations, or dependency on a demo.
 """
 from __future__ import annotations
 import argparse
+import codecs
 import hashlib
 import html
 import json
@@ -19,9 +20,9 @@ import unicodedata
 from urllib.parse import quote
 
 try:
-    from tools.atomic_replace import atomic_replace
+    from tools.atomic_replace import atomic_text
 except ModuleNotFoundError:
-    from atomic_replace import atomic_replace  # type: ignore
+    from atomic_replace import atomic_text  # type: ignore
 try:
     from .obsidian_idea_retrieval import read_markdown, NOTE_LINK_RE
     from .workspace_paths import bind_process_vault, configured_vault_path, vault_path
@@ -514,6 +515,28 @@ def record_projection_pause(root: Path, guard: dict) -> None:
         pass
 
 
+def generated_nebula(path):
+    try:
+        with path.open('rb') as stream:
+            head = stream.read(1024)
+    except OSError:
+        return True
+    if not head or b'\x00' in head or MARKER.encode('utf-8') in head[:200]:
+        return True
+    try:
+        codecs.getincrementaldecoder('utf-8')().decode(head, final=False)
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
+def generated_bytes_equal(path, content):
+    try:
+        return path.read_bytes() == content.encode('utf-8')
+    except OSError:
+        return False
+
+
 def refresh_installed(vault, output_dir):
     """Update an already installed nebula after the normal outcome transaction.
 
@@ -529,7 +552,7 @@ def refresh_installed(vault, output_dir):
     vault = plain(Path(vault).absolute()).resolve()
     target = vault/'outcome-pages/nebula.html'
     if Path(output_dir).resolve() != target.parent or not target.is_file(): return None
-    if MARKER not in target.read_text(encoding='utf-8')[:200]: return None
+    if not generated_nebula(target): return None
     for root in vault.parents:
         marker = plain(root/'brain.json')
         if marker.is_file():
@@ -588,6 +611,26 @@ def input_stamp(root):
     return tuple(stamps)
 
 
+SKY_CORE_PARTS = ('function program(', 'function buffer(', 'function target(', 'function mul(', 'function perspective(', 'function upload(',
+                  'function curve(', 'function updateMeteors(', 'function drawLines(', 'function drawPoints(', 'function pass(')
+
+
+class ReaderAssetError(ValueError):
+    """A reader asset cannot safely produce the next pages."""
+
+
+def sky_core():
+    """The drawing code shared by the nebula and the workspace home.  A missing, empty or cut-off file stops a build before anything is
+    written, so both existing pages stay as they are."""
+    try:
+        text = (ASSETS/'sky-core.js').read_text(encoding='utf-8')
+    except (OSError, UnicodeError) as error:
+        raise ReaderAssetError('共用繪圖核心 assets/knowledge-nebula/sky-core.js 讀不到，星雲和首頁都保留原有版本') from error
+    if not text.rstrip().endswith('/* sky-core end */') or any(part not in text for part in SKY_CORE_PARTS):
+        raise ReaderAssetError('共用繪圖核心 assets/knowledge-nebula/sky-core.js 不完整，星雲和首頁都保留原有版本')
+    return text
+
+
 def build(root, output=None):
     CHECKED_DIRS.clear()
     root=plain(Path(root).absolute()).resolve()
@@ -595,26 +638,82 @@ def build(root, output=None):
     default=str(Path(config.get('vault','knowledge-base-vault'))/'outcome-pages/nebula.html')
     target=inside(root,output or default)
     if target.suffix!='.html': raise ValueError('Output must be an HTML file')
-    if target.exists() and MARKER not in target.read_text(encoding='utf-8')[:200]:
+    if target.exists() and not generated_nebula(target):
         raise ValueError('Refusing to overwrite a file not owned by this generator')
+    core=sky_core()
     started=time.perf_counter(); data=collect(root,target.parent)
-    template=(ASSETS/'template.html').read_text(encoding='utf-8')
-    shaders=(ASSETS/'shaders.js').read_text(encoding='utf-8')
+    try:
+        template=(ASSETS/'template.html').read_text(encoding='utf-8')
+        shaders=(ASSETS/'shaders.js').read_text(encoding='utf-8')
+    except (OSError, UnicodeError) as error:
+        raise ReaderAssetError('星雲介面或繪圖素材讀不到，星雲和首頁都保留原有版本') from error
     encoded=json.dumps(data,ensure_ascii=False,separators=(',',':')).replace('<','\\u003c').replace('\u2028','\\u2028').replace('\u2029','\\u2029')
     fallback=''.join('<li><a href="'+html.escape(n['href'],quote=True)+'">'+html.escape(n['title'])+'</a></li>' for n in data['nodes'] if n.get('href'))
-    page=MARKER+'\n'+template.replace('/*__DATA__*/','const DATA='+encoded+';').replace('/*__SHADERS__*/',shaders).replace('<!--FALLBACK-->',fallback)
     try:
-        from .reader_shell import apply_visual
+        from .reader_shell import apply_visual, guide_for, site_header
     except ImportError:
-        from reader_shell import apply_visual
+        from reader_shell import apply_visual, guide_for, site_header
+    vault = configured_vault_path(root)
+    def relative(path):
+        return quote(os.path.relpath(path, target.parent).replace('\\', '/'), safe='/.-_')
+    guide = guide_for(vault)
+    destinations = {'knowledge': relative(vault/'outcome-pages/knowledge.html'),
+                    'thinking': relative(vault/'outcome-pages/thinking.html'),
+                    'nebula': relative(vault/'outcome-pages/nebula.html')}
+    if guide: destinations['guide'] = relative(guide)
+    slots = {'/*__DATA__*/': 'const DATA='+encoded+';', '/*__SHADERS__*/': shaders,
+             '/*__SKY_CORE__*/': core, '<!--FALLBACK-->': fallback,
+             '<!--SITE-NAV-->': site_header(destinations, 'nebula')}
+    parts = re.split('(' + '|'.join(re.escape(key) for key in slots) + ')', template)
+    if any(key not in parts[1::2] for key in slots):
+        raise ReaderAssetError('星雲介面模板不完整')
+    page = MARKER+'\n'+''.join(slots[part] if i % 2 else part for i, part in enumerate(parts))
     page=apply_visual(page, 'nebula')
-    changed=not target.exists() or target.read_text(encoding='utf-8')!=page
+    if output is None:
+        try:
+            from .outcome_page_generator import read_markdown_record, with_source_citation_evidence, saved_source_title_summary
+        except ImportError:
+            from outcome_page_generator import read_markdown_record, with_source_citation_evidence, saved_source_title_summary
+        search_nodes = []
+        for n in data['nodes']:
+            title, summary = n['title'], n.get('copy', '')
+            if n['kind'] == 'source' and n.get('sourcePath'):
+                fields, body = read_markdown_record(inside(vault, n['sourcePath']))
+                title, summary = saved_source_title_summary(with_source_citation_evidence(fields, body), body)
+            search_nodes.append(dict(i=n['id'], k={'source':'s', 'thought':'t', 'idea':'c'}[n['kind']],
+                                     t=title, c=summary, h=n.get('href', ''),
+                                     d=n.get('date', n.get('created', ''))))
+        search = 'window.BRAIN_SEARCH=' + json.dumps({'nodes': search_nodes}, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c').replace('\u2028', '\\u2028').replace('\u2029', '\\u2029') + ';\n'
+        search_path = target.parent/'reader-search.js'
+        if not generated_bytes_equal(search_path, search):
+            search_path.parent.mkdir(parents=True, exist_ok=True)
+            atomic_text(search_path, search)
+    changed=not generated_bytes_equal(target, page)
     if changed:
         target.parent.mkdir(parents=True,exist_ok=True)
-        temp=target.with_name(target.name+'.tmp-'+str(os.getpid()))
-        with temp.open('x',encoding='utf-8',newline='\n') as f:f.write(page)
-        atomic_replace(temp,target)
-    return dict(status='updated' if changed else 'unchanged',output=target.relative_to(root).as_posix(),sources=data['sourceCount'],concepts=data['ideaCount'],edges=len(data['edges']),snapshot=data['snapshot'],warnings=data['warnings'],bytes=len(page.encode()),seconds=round(time.perf_counter()-started,3),sha256=digest(target))
+        atomic_text(target, page)
+    result = dict(status='updated' if changed else 'unchanged',output=target.relative_to(root).as_posix(),sources=data['sourceCount'],concepts=data['ideaCount'],edges=len(data['edges']),snapshot=data['snapshot'],warnings=data['warnings'],bytes=len(page.encode()),seconds=round(time.perf_counter()-started,3),sha256=digest(target))
+    result['home'] = {'status': 'skipped', 'reason': 'custom output or no valid entry contract'}
+    if output is None:
+        try:
+            try:
+                from . import workspace_home_renderer as home
+            except ImportError:
+                import workspace_home_renderer as home
+            home.validate_entries(config.get('entry_contract'))
+        except ValueError:
+            pass
+        except Exception as error:
+            result['home'] = {'status': 'kept', 'reason': str(error)}
+        else:
+            try:
+                result['home'] = home.render_result(runtime=Path(__file__).resolve().parent.parent, workspace=root,
+                                                    vault_rel=config.get('vault', 'knowledge-base-vault'),
+                                                    display_name=config['display_name'], package_version=config['package_version'],
+                                                    entries=config['entry_contract'], graph=data)
+            except Exception as error:
+                result['home'] = {'status': 'kept', 'reason': str(error)}
+    return result
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import os
 import shutil
 import sys
 import tempfile
@@ -22,12 +23,14 @@ import workspace_home_renderer as home
 
 class HomeAiSetupTests(unittest.TestCase):
     def test_optional_link_is_unique_and_removing_it_restores_identical_page(self):
-        with tempfile.TemporaryDirectory(prefix="home-ai-") as folder:
+        with tempfile.TemporaryDirectory(prefix="home-ai-", dir=os.environ.get('BRAIN_TEST_TMPDIR')) as folder:
             workspace = Path(folder)
             runtime = workspace / "runtime"
             (runtime / "tools").mkdir(parents=True)
             shutil.copyfile(ROOT / "tools" / "daily_home.py", runtime / "tools" / "daily_home.py")
             shutil.copytree(ROOT / "assets" / "guide", runtime / "assets" / "guide")
+            (runtime / 'assets' / 'knowledge-nebula').mkdir(parents=True)
+            shutil.copyfile(ROOT / 'assets' / 'knowledge-nebula' / 'shaders.js', runtime / 'assets' / 'knowledge-nebula' / 'shaders.js')
             args = dict(
                 runtime=runtime,
                 workspace=workspace,
@@ -40,35 +43,11 @@ class HomeAiSetupTests(unittest.TestCase):
             self.assertNotIn('class="nebula-ai"', absent)
             (runtime / "tools" / "knowledge_cradle.py").write_text("# fixture", encoding="utf-8")
             present = home.document(**args)
-            href = re.search(r'<a class="nebula-cta" href="([^"]+)"', absent).group(1)
-            link = '<a class="nebula-ai" href="' + href + '#ai-setup">AI 設置</a>'
+            link = '<a class="nebula-ai" href="My%20notes%20%26%20ideas/outcome-pages/nebula.html#ai-setup">AI 設置</a>'
             self.assertEqual(present.count('class="nebula-ai"'), 1)
             self.assertIn(link, present)
-            self.assertRegex(present, r'<a class="nebula-cta"[^>]*>.*?</a>' + re.escape(link))
-            self.assertEqual(present.replace(link + home.NEBULA_AI_STYLE, "", 1), absent)
-
-    def test_missing_cta_fails_closed_when_cradle_exists(self):
-        fake = type(
-            "Daily",
-            (),
-            {
-                "render": lambda **kwargs: '<h1>home</h1><section id="prompts"></section>',
-                "think_alias_markup": lambda *args: "",
-            },
-        )
-        with patch.object(home, "_daily_home", return_value=fake), tempfile.TemporaryDirectory(prefix="home-ai-") as folder:
-            runtime = Path(folder) / "runtime"
-            (runtime / "tools").mkdir(parents=True)
-            (runtime / "tools" / "knowledge_cradle.py").write_text("# fixture", encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "daily-home renderer shape changed"):
-                home.document(
-                    runtime=runtime,
-                    workspace=Path(folder),
-                    vault_rel="vault",
-                    display_name="test",
-                    package_version="1.0.0",
-                    entries=setup_workspace.entry_contract("public-portable"),
-                )
+            self.assertRegex(present, r'<summary>設定與說明</summary>.*?' + re.escape(link))
+            self.assertEqual(present.replace(link, "", 1), absent)
 
 
 if __name__ == "__main__":

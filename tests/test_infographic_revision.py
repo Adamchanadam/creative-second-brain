@@ -103,7 +103,7 @@ class RevisionTests(unittest.TestCase):
         for page in kp['infographics']:page['reader_review']=proof(page)
         w.write_json(self.kp_path,kp)
         self.finish(self.envelope(rail.advance(self.root,'RAIL-TEST',Path('knowledge-base-vault'))))
-        (self.root/'brain.json').write_text('{}',encoding='utf-8')
+        (self.root/'brain.json').write_text(json.dumps({'vault':'knowledge-base-vault'}),encoding='utf-8')
         (self.root/'tools').mkdir();(self.root/'tools/compiler_worker_v2.py').write_text('# root marker',encoding='utf-8')
         self.first=w.read_json(w.job_file(self.root,'RAIL-TEST'))['first_accepted_at']
 

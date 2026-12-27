@@ -960,6 +960,7 @@ def image_response_template(root, action):
 
 def advance(root, job_id, vault):
     vault = vault if vault.is_absolute() else root / vault
+    projection_result = {}
     # A bounded loop; only retry_capture may call the URL acquisition adapters.
     for _ in range(4):
         order = work_order(root, job_id)
@@ -983,9 +984,12 @@ def advance(root, job_id, vault):
                 image_response_template(root, envelope), {**order, "status": "needs_input", "action": "generate_image_once",
                     "next": "Generate once as described in the action envelope file. For blocking_repair, pass imagegen_tool_arguments exactly (not the original prompt) and copy the actual dispatched arguments into the response. Re-running advance requires reconciliation, never another generation. " + IMAGE_POINTER_INSTRUCTIONS}))
         elif action == "project_and_readback":
-            measured(root, job_id, action, invoke, function=worker.command_project,
-                     root=root, kp_file=kp_path, write_vault=True, vault=vault)
+            projection_result = measured(root, job_id, action, invoke, function=worker.command_project,
+                                         root=root, kp_file=kp_path, write_vault=True, vault=vault)
         else:
+            for key in ('home', 'reader_notice'):
+                if key in projection_result:
+                    order[key] = projection_result[key]
             return order
     raise worker.CompilerWorkerV2Error("unexpected execution loop; inspect original job")
 
@@ -1484,6 +1488,21 @@ def existing_reusable_names(root, kp):
     return {name for name in names if name and (name in existing or _concept_note_exists(vault, name))}
 
 
+def plan_sha256(plan):
+    return hashlib.sha256(json.dumps(plan, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode('utf-8')).hexdigest()
+
+
+def submit_plan_and_advance(root, job_id, response_path, vault):
+    job, package, _ = paths(root, job_id)
+    locked = job.get('execution_contract') or (package / 'completion_receipt.json').exists()
+    if locked and job.get('accepted_plan_sha256') == plan_sha256(worker.read_json(response_path)) and job.get('accepted_plan_sha256'):
+        return advance(root, job_id, vault)
+    if locked and not job.get('accepted_plan_sha256'):
+        raise worker.CompilerWorkerV2Error(f'plan already locked; use evidence-bound compiler repair/revision, or advance --job-id {job_id} to continue')
+    measured(root, job_id, 'submit_plan', submit_plan, root=root, job_id=job_id, response_path=response_path)
+    return advance(root, job_id, vault)
+
+
 def submit_plan(root, job_id, response_path):
     """Validate and persist one semantic plan before the normal resume path.
 
@@ -1494,6 +1513,7 @@ def submit_plan(root, job_id, response_path):
     """
     prior = {}
     job, package, kp_path, kp = validate_plan(root, job_id, response_path, prior)
+    job['accepted_plan_sha256'] = plan_sha256(worker.read_json(response_path))
     offer = prior_knowledge_offer(prior.get("candidates") or [], existing_reusable_names(root, kp) if prior.get("candidates") else ())
     if offer:
         job["prior_knowledge_offer"] = offer
@@ -1501,12 +1521,9 @@ def submit_plan(root, job_id, response_path):
     asset_mode = kp.get("source", {}).get("asset_mode")
     if asset_mode == worker.ASSET_MODE_CASE:
         worker.lock_case_ingest_plan(job, kp, package)
-        worker.write_v2_job(root, job)
     elif asset_mode == worker.ASSET_MODE_KNOWLEDGE:
         worker.lock_knowledge_ingest_plan(job, kp, package)
-        worker.write_v2_job(root, job)
-    elif offer:
-        worker.write_v2_job(root, job)
+    worker.write_v2_job(root, job)
     return {"knowledge_package": kp_path.relative_to(root).as_posix(), "asset_mode": asset_mode}
 
 
@@ -3478,9 +3495,7 @@ def main():
                     elif args.command == "rebind-recovery":
                         result = archive_rebound_partial_artifacts(root, args.job_id, args.vault, apply=args.apply)
                     elif args.command == "submit-plan":
-                        measured(root, args.job_id, "submit_plan", submit_plan,
-                                 root=root, job_id=args.job_id, response_path=response_path)
-                        result = advance(root, args.job_id, args.vault)
+                        result = submit_plan_and_advance(root, args.job_id, response_path, args.vault)
                     elif args.command == "image-analysis":
                         result = submit_image_analysis(root, args.job_id, response_path)
                     elif args.command == "image-reconsider":

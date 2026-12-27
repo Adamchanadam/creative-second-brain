@@ -8,7 +8,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "runtime" / "workspace" / "tools"))
 from command_rules import is_menu_command
-from workspace_home_renderer import render as render_portable_home
+from workspace_home_renderer import render_result as render_portable_home
 
 
 def public_entries() -> list[dict[str, str]]:
@@ -30,7 +30,7 @@ def public_entries() -> list[dict[str, str]]:
     return rows
 
 
-def render(*, runtime: Path, workspace: Path, vault_rel: str, display_name: str, package_version: str) -> Path:
+def render(*, runtime: Path, workspace: Path, vault_rel: str, display_name: str, package_version: str) -> dict:
     return render_portable_home(runtime=runtime, workspace=workspace, vault_rel=vault_rel,
                                 display_name=display_name, package_version=package_version,
                                 entries=public_entries())

@@ -159,4 +159,6 @@ flowchart TD
 
 ---
 
+維護者製作本機發行包時，請參閱 `python scripts/release.py --help` 的驗收及放置指引。輸出資料夾請用短路徑（例如 `D:\rel`），否則 Windows 的路徑長度上限會令內層測試失敗。
+
 <p align="center">讓知識，孕育下一個想法。<br><sub>創造型第二大腦 | Adam Chan</sub></p>

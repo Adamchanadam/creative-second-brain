@@ -1,6 +1,7 @@
 """Local, bounded reader with automatic projection refresh. No note writes."""
 from __future__ import annotations
 import argparse
+from datetime import date
 import hashlib
 from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -10,6 +11,7 @@ import os
 from pathlib import Path
 import re
 import secrets
+import socket
 import stat
 import subprocess  # no longer used here: the doctor child runs in knowledge_nebula; the guard tests still patch it through this name
 import sys
@@ -34,6 +36,8 @@ from knowledge_nebula import GUARD_DOCTOR_SECONDS, ProjectionPaused, doctor_pyth
 from reader_port_policy import candidate_ports, find_reader_state
 from workspace_paths import WorkspacePathError, bind_process_vault
 from reader_service_lease import ReaderLease
+from reader_shell import ReaderBusy
+from workspace_home_renderer import reader_notice
 
 # Retry an unanswered guard without waiting for the input to change.
 GUARD_RETRY_SECONDS = 30
@@ -45,6 +49,14 @@ PALETTE_IDS = {"violet", "aurora", "rose", "amber"}
 MAX_REFRESH_RECEIPTS = 32
 _GENERATION =re.compile(r"knowledge-nebula-server-v([1-9]\d*)\Z")
 _REFRESH_JOB_ID = re.compile(r"[a-f0-9]{32}\Z")
+
+
+def error_reason(error):
+    if isinstance(error, nebula.ReaderAssetError):
+        return str(error)
+    if isinstance(error, (ReaderBusy, OSError)):
+        return None
+    return '知識庫資料讀不到，暫時顯示上一版。請讓 AI 檢查。原因：' + str(error)[:200]
 
 
 def is_newer_generation(candidate: str, current: str = SERVICE_GENERATION) -> bool:
@@ -221,11 +233,14 @@ class NebulaServer(ThreadingHTTPServer):
         self.token = secrets.token_urlsafe(32)
         self.build_lock = threading.Lock()
         self.lifecycle_lock = threading.Lock()
+        self.inbox_lock = threading.Lock()
         self.retiring = False
         self.retire_requested = threading.Event()
         self.last_active = time.monotonic()
         self.idle_seconds = idle_seconds
         self.update_error = False
+        self.error_reason = None
+        self.home_reason = None
         self.applied_reader_input: tuple | None = None
         self.projection_pause: dict | None = None  # why rebuilding is paused right now (shown by /api/status), else None
         self.paused_reader_input: tuple | None = None  # the input the gate was last asked about and refused
@@ -333,16 +348,22 @@ class NebulaServer(ThreadingHTTPServer):
         if not guard["allowed"]:
             self.projection_pause = {"kind": guard["kind"], "reason": guard["reason"], "files": guard["files"]}
             self.paused_reader_input = before
-            self.update_error = False  # nothing failed; the existing pages are still good
+            self.update_error = False
+            self.home_reason = reader_notice({'status': 'kept', 'reason': guard['reason']})
             record_projection_pause(self.root, guard)
             raise ProjectionPaused(guard)
         self.projection_pause = None
         self.paused_reader_input = None
         refreshed = refresh_reader_projections(self.root)
         result = self._publish_refresh(refreshed)
+        home = dict(refreshed['nebula'].get('home') or {})
+        if refreshed['readers'].get('shell_failures'):
+            home['shell_failures'] = refreshed['readers']['shell_failures']
+        self.home_reason = reader_notice(home) or None
         after = reader_input_stamp(self.root)
         self.applied_reader_input = after if before == after else None
         self.update_error = False
+        self.error_reason = None
         return result
 
     def initial_refresh(self) -> dict | None:
@@ -399,9 +420,10 @@ class NebulaServer(ThreadingHTTPServer):
             self._update_refresh_job(job_id, status="ready", result=result)
         except ProjectionPaused as paused:
             self._update_refresh_job(job_id, status="failed", error=paused.guard["notice"])
-        except (ValueError, OSError, KeyError, TypeError):
+        except (ValueError, OSError, KeyError, TypeError) as error:
             self.update_error = True
-            self._update_refresh_job(job_id, status="failed", error="reader synchronization failed")
+            self.error_reason = error_reason(error)
+            self._update_refresh_job(job_id, status="failed", error=self.error_reason or "reader synchronization failed")
         finally:
             self.last_active = time.monotonic()
             self.end_write()
@@ -430,10 +452,12 @@ class NebulaServer(ThreadingHTTPServer):
                         last_question = time.monotonic()
                     finally:
                         self.end_write()
-                else:
+                elif current == self.applied_reader_input:
                     self.update_error = False
-            except (ValueError, OSError, KeyError, TypeError):
+                    self.error_reason = None
+            except (ValueError, OSError, KeyError, TypeError) as error:
                 self.update_error = True
+                self.error_reason = error_reason(error)
 
     def server_close(self):
         # A handler can have accepted a request before the idle loop exits.
@@ -455,7 +479,46 @@ class NebulaServer(ThreadingHTTPServer):
             self.server_close()
 
 
+class CountedBody:
+    def __init__(self, stream):
+        self.stream = stream
+        self.count = 0
+
+    def read(self, size=-1):
+        data = self.stream.read(size)
+        self.count += len(data)
+        return data
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
 class Handler(BaseHTTPRequestHandler):
+    def parse_request(self):
+        result = super().parse_request()
+        if result:
+            self.rfile = CountedBody(self.rfile)
+        return result
+
+    def finish(self):
+        stream = self.rfile
+        raw_length = getattr(self, 'headers', {}).get('Content-Length', '')
+        remaining = int(raw_length) - stream.count if isinstance(stream, CountedBody) and re.fullmatch(r'[0-9]+', raw_length) else 0
+        if remaining > 0:
+            try:
+                self.wfile.flush()
+                self.connection.shutdown(socket.SHUT_WR)
+                deadline = time.monotonic() + 3
+                remaining = min(remaining, 64 * 1024 * 1024)
+                while remaining and time.monotonic() < deadline:
+                    self.connection.settimeout(max(0.01, deadline - time.monotonic()))
+                    chunk = stream.read1(min(remaining, 65536))
+                    if not chunk: break
+                    remaining -= len(chunk)
+            except (OSError, ValueError):
+                pass
+        super().finish()
+
     def log_message(self, *args):
         pass  # Do not log local media names or capability tokens.
 
@@ -507,7 +570,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/api/ping':
             ready = self.server.page.is_file() and not self.server.build_lock.locked() and not self.server.update_error and not self.server.retiring
             return self.reply(200, {'ready':ready, 'revision':nebula.digest(self.server.page),
-                                     'updating':self.server.build_lock.locked(), 'error':self.server.update_error})
+                                     'updating':self.server.build_lock.locked(), 'error':self.server.update_error, 'error_reason':self.server.error_reason,
+                                     'home_reason':self.server.home_reason})
         if path.startswith('/api/refresh-jobs/'):
             if not self.allowed_preference_request():
                 return self.reply(403, {'error':'此同步收據只供目前本機閱讀服務使用。'})
@@ -534,6 +598,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(302); self.send_header('Location', self.server.page_url); self.end_headers(); return
         try:
             target = nebula.inside(self.server.root, unquote(path.lstrip('/')))
+            if target.is_relative_to(self.server.root/'.reader-runtime'): return self.reply(404, {'error':'沒有此閱讀資源。'})
             if target.resolve() != target or not target.resolve().is_relative_to(self.server.root):
                 return self.reply(404, {'error':'沒有此閱讀資源。'})
             suffix = target.suffix.lower()
@@ -551,9 +616,13 @@ class Handler(BaseHTTPRequestHandler):
                             'revision':hashlib.sha256(body).hexdigest()})+';'
                 body = body.replace(b'const LOCAL_SYNC=null;', injection.encode(), 1)
             elif target == self.server.root/'index.html' or (target.parent == self.server.page.parent and target.name in {'index.html','knowledge.html','thinking.html'}):
+                if target == self.server.root/'index.html':
+                    body = body.replace(b'const HOME_SYNC=null;', ('const HOME_SYNC='+json.dumps({'token':self.server.token})+';').encode(), 1)
                 # Catalogue filters already live in the URL. Preserve scroll on
                 # automatic reload; never rewrite or inject the files on disk.
                 script = """<script>(function(){const revision=REVISION,key='reader-auto:'+location.pathname;let busy=0;for(const e of ['keydown','input','pointerdown','wheel'])document.addEventListener(e,()=>busy=Date.now(),{passive:true});try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(saved){sessionStorage.removeItem(key);requestAnimationFrame(()=>{scrollTo(0,saved.y);if(saved.focus)document.getElementById(saved.focus)?.focus({preventScroll:true});});}}catch{}setInterval(async()=>{try{const r=await fetch(location.href,{method:'HEAD',cache:'no-store'});if(!r.ok||document.hidden||Date.now()-busy<2500)return;if(r.headers.get('X-Reader-Revision')!==revision){try{sessionStorage.setItem(key,JSON.stringify({y:scrollY,focus:document.activeElement?.id}));}catch{}location.reload();}}catch{}},5000);})();</script>""".replace('REVISION', json.dumps(self.reader_revision))
+                script = script.replace("document.hidden||Date.now()-busy<2500", "document.hidden||document.documentElement.hasAttribute('data-reader-hold')||Date.now()-busy<2500")
+                script = script.replace('location.reload();', 'window.__home?.saveState?.();location.reload();')
                 body += script.encode()
             kind = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
             if suffix in {'.html','.js','.css'}: kind += '; charset=utf-8'
@@ -570,13 +639,13 @@ class Handler(BaseHTTPRequestHandler):
     def cradle_request(self, method, path):
         """Every /api/cradle/ call.  Same origin and the page token (a POST also needs the exact Origin); the work itself lives in knowledge_cradle."""
         raw, length = b'', 0
-        if method == 'POST':  # read the body first: a refusal sent over an unread request can be reset by Windows before the page sees it
+        if method == 'POST':
             try: length = int(self.headers.get('Content-Length', '0'))
             except ValueError: length = 0
-            if 0 < length <= 65536: raw = self.rfile.read(length)
         allowed = self.allowed_lifecycle_request() if method == 'POST' else self.allowed_preference_request()
         if not allowed: return self.reply(403, {'error':'搖籃孕育只供目前本機星雲頁面使用。'})
         if cradle is None: return self.reply(404, {'error':'這個工作區還沒有安裝星之搖籃。'})
+        if method == 'POST' and 0 < length <= 65536: raw = self.rfile.read(length)
         self.server.last_active = time.monotonic()
         store, missing = self.server.cradle, {'error':'沒有此孕育工作。'}
         parts = path.removeprefix('/api/cradle/').split('/')
@@ -607,6 +676,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if path == '/api/inbox-image': return self.inbox_image()
         if path.startswith('/api/cradle/'): return self.cradle_request('POST', path)
         if path == '/api/refresh-jobs':
             if not self.allowed_preference_request():
@@ -695,12 +765,66 @@ class Handler(BaseHTTPRequestHandler):
             # 409 with an ``error`` sentence: the page shows exactly that text (a refused sync, not a connection fault).
             return self.reply(409, {'error':paused.guard['notice'], 'projection_paused':True,
                                     'reason':paused.guard['reason'], 'files':paused.guard['files']})
-        except (ValueError, OSError, KeyError, TypeError):
+        except (ValueError, OSError, KeyError, TypeError) as error:
             self.server.update_error = True
-            return self.reply(422, {'error':'同步未完成：資料正在修改或格式有問題。原有星雲已保留，請稍後再試。'})
+            self.server.error_reason = error_reason(error)
+            return self.reply(422, {'error':self.server.error_reason or '同步未完成：資料正在修改或格式有問題。原有星雲已保留，請稍後再試。'})
         finally:
             self.server.last_active = time.monotonic()
             self.server.end_write()
+
+    def inbox_image(self):
+        limit = 25 * 1024 * 1024
+        try:
+            raw_length = self.headers.get('Content-Length')
+            if raw_length is None or not re.fullmatch(r'[0-9]+', raw_length): raise ValueError()
+            length = int(raw_length)
+        except ValueError:
+            self.close_connection = True
+            return self.reply(400, {'error':'圖片長度不正確，沒有存入。'})
+        allowed = self.allowed_lifecycle_request()
+        if not allowed:
+            return self.reply(403, {'error':'這頁與閱讀服務的連線已過期，圖片沒有存入。請重新載入這頁再試。'})
+        if length > limit:
+            self.close_connection = True
+            return self.reply(413, {'error':'圖片超過 25 MB，沒有存入。請先縮小再試。'})
+        chunks, remaining = [], length
+        while remaining:
+            chunk = self.rfile.read(min(remaining, 65536))
+            if not chunk: break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+        if remaining or not length: return self.reply(400, {'error':'圖片長度不正確，沒有存入。'})
+        data = b''.join(chunks)
+        suffix = 'png' if data.startswith(b'\x89PNG\r\n\x1a\n') else 'jpg' if data.startswith(b'\xff\xd8\xff') else 'webp' if data[:4] == b'RIFF' and data[8:12] == b'WEBP' else ''
+        if not suffix: return self.reply(415, {'error':'這個檔案不是 PNG、JPEG 或 WebP 圖片，沒有存入。'})
+        relative = '.reader-runtime/inbox/' + date.today().isoformat() + '-' + hashlib.sha256(data).hexdigest()[:12] + '.' + suffix
+        def safe_path():
+            path = nebula.inside(self.server.root, relative)
+            for part in (self.server.root/'.reader-runtime', path.parent, path):
+                try: st = part.lstat()
+                except FileNotFoundError: continue
+                if stat.S_ISLNK(st.st_mode) or getattr(st, 'st_file_attributes', 0) & 0x400: raise ValueError('Link/junction paths are not supported')
+            return path
+        with self.server.lifecycle_lock:
+            if self.server.retiring: return self.reply(409, {'error':'閱讀服務正在安全接替，圖片沒有存入。'})
+            try:
+                with self.server.inbox_lock:
+                    target = safe_path()
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target = safe_path()
+                    if not target.exists():
+                        temp = target.parent / ('.image-' + secrets.token_hex(8) + '.tmp')
+                        try:
+                            with temp.open('xb') as handle:
+                                handle.write(data); handle.flush(); os.fsync(handle.fileno())
+                            atomic_replace(temp, target, check=safe_path)
+                        finally:
+                            if temp.exists(): temp.unlink()
+            except (ValueError, OSError):
+                return self.reply(400, {'error':'圖片資料夾無法使用，圖片沒有存入。'})
+        self.server.last_active = time.monotonic()
+        return self.reply(200, {'path':relative, 'bytes':length})
 
 
 def main():

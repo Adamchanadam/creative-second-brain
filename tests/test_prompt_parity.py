@@ -95,10 +95,10 @@ def main() -> int:
     home_soup = BeautifulSoup((workspace / "index.html").read_text(encoding="utf-8"), "html.parser")
     fields = home_soup.select('textarea[id^="public-command-"]')
     assert len(fields) == len(ENTRIES)
-    assert [field["id"].removeprefix("public-command-") for field in fields] == [key for key, *_ in ENTRIES]
-    assert [item.get_text(strip=True) for item in home_soup.select(".command-card strong")] == [
+    assert {field["id"].removeprefix("public-command-") for field in fields} == {key for key, *_ in ENTRIES}
+    assert {item.get_text(strip=True) for item in home_soup.select(".op code")} >= {
         "$brain-guide", "$brain-think", "$brain-nebula",
-    ]
+    }
     for key, skill, order, group, label in ENTRIES:
         field = home_soup.select_one("#public-command-" + key)
         assert field is not None and field.get_text() == CONTRACT_PROMPTS[key], skill

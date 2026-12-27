@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import contextlib
 import http.client
+import hashlib
 import io
 import json
 from pathlib import Path
@@ -44,14 +45,80 @@ class ServerTests(unittest.TestCase):
         self.thread.join(30)
         self.temp.cleanup()
 
-    def request(self, path, method="GET", headers=None):
+    def request(self, path, method="GET", headers=None, body=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.server.server_port, timeout=10)
         try:
-            connection.request(method, path, headers=headers or {})
+            connection.request(method, path, body=body, headers=headers or {})
             response = connection.getresponse()
             return response.status, response.read()
         finally:
             connection.close()
+
+    def upload(self, data, **overrides):
+        headers = {'Origin': self.server.origin, 'X-Nebula-Token': self.server.token}
+        headers.update(overrides)
+        status, body = self.request('/api/inbox-image', 'POST', headers, data)
+        return status, json.loads(body)
+
+    def test_image_formats_dedup_and_refusals(self):
+        samples = [(b'\x89PNG\r\n\x1a\nabc', 'png'), (b'\xff\xd8\xffabc', 'jpg'),
+                   (b'RIFF\x04\x00\x00\x00WEBPabc', 'webp')]
+        for data, suffix in samples:
+            status, result = self.upload(data)
+            self.assertEqual(status, 200)
+            path = self.root / result['path']
+            self.assertRegex(path.name, r'^\d{4}-\d\d-\d\d-' + hashlib.sha256(data).hexdigest()[:12] + r'\.' + suffix + '$')
+            self.assertEqual(path.read_bytes(), data)
+            self.assertEqual(result['bytes'], len(data))
+            self.assertEqual(self.upload(data), (status, result))
+        inbox = self.root / '.reader-runtime' / 'inbox'
+        self.assertEqual(len(list(inbox.iterdir())), 3)
+        for data, headers, code, sentence in [
+            (b'false', {}, 415, '這個檔案不是 PNG、JPEG 或 WebP 圖片，沒有存入。'),
+            (b'x' * (25 * 1024 * 1024 + 1), {}, 413, '圖片超過 25 MB，沒有存入。請先縮小再試。'),
+            (samples[0][0], {'X-Nebula-Token': ''}, 403, '這頁與閱讀服務的連線已過期，圖片沒有存入。請重新載入這頁再試。'),
+            (samples[0][0], {'Origin': 'http://example.invalid'}, 403, '這頁與閱讀服務的連線已過期，圖片沒有存入。請重新載入這頁再試。'),
+            (b'', {}, 400, None)]:
+            with self.subTest(code=code, headers=headers):
+                status, result = self.upload(data, **headers)
+                self.assertEqual(status, code)
+                self.assertTrue(result['error'])
+                if sentence: self.assertEqual(result['error'], sentence)
+                self.assertEqual(len(list(inbox.iterdir())), 3)
+
+    def test_upload_during_rebuild_and_retirement(self):
+        self.server.build_lock.acquire()
+        try:
+            self.assertEqual(self.upload(b'\xff\xd8\xffduring')[0], 200)
+        finally:
+            self.server.build_lock.release()
+        self.server.begin_handoff()
+        self.assertEqual(self.upload(b'\xff\xd8\xffretire')[0], 409)
+        self.assertEqual(len(list((self.root / '.reader-runtime' / 'inbox').iterdir())), 1)
+
+    def test_home_token_and_reload_hold(self):
+        disk = b'<script>const HOME_SYNC=null;</script>'
+        (self.root / 'index.html').write_bytes(disk)
+        status, served = self.request('/index.html')
+        self.assertEqual(status, 200)
+        self.assertNotIn(b'const HOME_SYNC=null;', served)
+        self.assertIn(b'data-reader-hold', served)
+        self.assertEqual((self.root / 'index.html').read_bytes(), disk)
+
+    def test_asset_error_is_reported_without_replacing_pages(self):
+        home = self.root / 'index.html'
+        home.write_bytes(b'home before')
+        old = self.server.page.read_bytes()
+        assets = self.root / 'missing-assets'
+        assets.mkdir()
+        with patch.object(nebula, 'ASSETS', assets), patch.object(server_module, 'projection_guard', return_value={'allowed': True}):
+            status, payload = self.request('/api/refresh', 'POST', {'Origin': self.server.origin, 'X-Nebula-Token': self.server.token}, b'')
+        self.assertEqual(status, 422)
+        message = json.loads(payload)['error']
+        self.assertIn('繪圖核心', message)
+        self.assertEqual(json.loads(self.request('/api/ping')[1])['error_reason'], message)
+        self.assertEqual(home.read_bytes(), b'home before')
+        self.assertEqual(self.server.page.read_bytes(), old)
 
     def test_a_port_that_cannot_be_bound_stays_an_os_error_so_the_next_port_is_tried(self):
         with patch.object(socketserver.TCPServer, "server_bind", side_effect=PermissionError(10013, "socket access denied")):

@@ -130,6 +130,18 @@ def assert_entry_readable(workspace: Path, vault: str, sample: dict[str, str]) -
             "home": home["status"], "nebula": nebula["status"], "served_pages": pages}
 
 
+def assert_shared_entries_work_with_old_tools(work: Path, legacy: Path, package: Path) -> None:
+    """Only the shared entries are renewed; the workspace keeps the previous release's own tools."""
+    work.mkdir()
+    workspace = setup_previous(work, legacy)
+    sync = str(package / "scripts" / "sync_shared_surface.py")
+    planned = run([sync, "plan", "--workspace", str(workspace)], cwd=work)
+    run([sync, "apply", "--workspace", str(workspace), "--plan-hash", planned["plan_hash"]], cwd=work)
+    brain = str(workspace / "tools" / "brain.py")
+    assert run([brain, "guide"], cwd=workspace)["status"] == "home_refreshed"
+    assert run([brain, "open-home"], cwd=workspace, environment=READER_ENVIRONMENT)["status"] == "ready"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work-root", required=True, type=Path)
@@ -164,13 +176,15 @@ def main() -> int:
     assert doctor["status"] == "ready" and doctor["package_version"] == candidate_version, doctor
     assert_private_unchanged(before, private_files(workspace, scopes))
     readback = assert_entry_readable(workspace, vault, sample)
+    assert_shared_entries_work_with_old_tools(work / "s", legacy, package)
 
     report = {"status": "passed", "legacy_version": legacy_version, "candidate_version": candidate_version,
               "workspace": str(workspace), "sample": sample, "private_files": len(before), "readback": readback,
               "coverage": ["previous-release install", "formal text source completed by the previous release",
                            "private files byte-identical after update and doctor", "updated doctor ready",
                            "updated rail reads the old job", "updated outcome refresh preserves the old completion",
-                           "old entry served on its outcome page, catalogue and nebula"],
+                           "old entry served on its outcome page, catalogue and nebula",
+                           "shared entries renewed alone still work with the previous release's tools"],
               "not_proven": ["image, infographic or attachment sources", "Obsidian UI", "live GitHub release download"]}
     (work / "previous-release-upgrade-result.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False))

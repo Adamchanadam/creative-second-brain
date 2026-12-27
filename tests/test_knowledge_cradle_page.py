@@ -1199,11 +1199,15 @@ const startPage = async (browser, w = 1440, h = 900, o = {}) => {
   return page;
 };
 const toStep3 = (page, own) => page.evaluate(q => { if (q) { ai.auto.think = false; ai.question.think = q; ai.edited.think = true; } openBasket({ step: 3 }); }, own || '');
-const viewHas = (page, re, ms = 90000) => until(page, s => { const t = $('#job-view').hidden ? '' : $('#job-view').innerText; return new RegExp(s).test(t) ? t : false; }, ms, re);
+const viewHas = async (page, re, ms = 90000) => { const value = await until(page, s => { const t = $('#job-view').hidden ? '' : $('#job-view').innerText; return new RegExp(s).test(t) ? t : false; }, ms, re); if (value === false) throw new Error('Timed out waiting for job view: ' + re + ' | shown now: ' + await page.evaluate(() => $('#job-view').hidden ? '(hidden)' : $('#job-view').innerText).catch(String)); return value; };
 const clickText = (page, label) => page.evaluate(t => { const b = [...document.querySelectorAll('#job-view button, #job-view a')].find(x => x.textContent.trim() === t); if (!b) return false; b.click(); return true; }, label);
 const buttons = page => page.evaluate(() => [...document.querySelectorAll('#job-view .job-actions button, #job-view .job-actions a')].map(b => b.textContent.trim()));
 const server = (page, path, method = 'GET') => page.evaluate(async ([p, m]) => { const r = await fetch('/api/cradle/' + p, { method: m, headers: { 'X-Nebula-Token': LOCAL_SYNC.token } }); return await r.json(); }, [path, method]);
-const finish = async page => { await clickText(page, '完成'); await page.waitForFunction(() => $('#job-view').hidden); };
+// A new star reaches the page by a reload, up to five seconds later; a reload during the next job would close its panel. So a finished job includes that reload.
+const finish = async page => {
+  await clickText(page, '完成'); await page.waitForFunction(() => $('#job-view').hidden);
+  if (!await until(page, async () => { const r = await (await fetch('/api/ping')).json(); return !r.updating && r.revision === LOCAL_SYNC.revision; }, 30000)) throw new Error('the page did not take in the newest nebula');
+};
 """
 
 SUCCESS_SCRIPT = r"""
@@ -1795,7 +1799,8 @@ run(async browser => {
     result[key + 'Before'] = await until(page, ready, 60000) ? await page.evaluate(snap) : null;
     await page.click('#motion');
     await page.waitForFunction(() => encounter && encounter.phase === 'card', null, { timeout: 5000 });
-    await page.waitForTimeout(300);
+    const drawn = await page.evaluate(() => state.frames);   // at once = with the next picture, however long a busy computer needs to draw it
+    await page.waitForFunction(n => state.frames >= n + 2, drawn, { timeout: 20000 });
     result[key] = await page.evaluate(snap);
     result[key + 'Dex'] = await page.evaluate(() => JSON.parse(localStorage.getItem('nebula-encounter-dex-v1')).reduce((a, b) => a + b, 0));
     await page.context().close();

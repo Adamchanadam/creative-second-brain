@@ -234,20 +234,29 @@ def home() -> int:
 def guide() -> int:
     """Refresh this workspace's daily home without an installed product skill."""
     cfg = require_ready()
-    return emit(_refresh_home_projection(cfg))
+    result = _refresh_home_projection(cfg)
+    emit(result)
+    return 2 if result['status'] == 'home_kept' else 0
 
 
 def _refresh_home_projection(cfg: dict) -> dict:
     """Rebuild only the derived daily home from the installed runtime contract."""
     from management_exclusion import assert_management_idle
     assert_management_idle(ROOT)
-    from workspace_home_renderer import render, validate_entries
-    entries = validate_entries(cfg.get("entry_contract"))
-    destination = render(runtime=ROOT, workspace=ROOT, vault_rel=str(cfg["vault"]),
-                         display_name=str(cfg["display_name"]), package_version=str(cfg["package_version"]),
-                         entries=entries)
-    return {"status": "home_refreshed", "writes": 1,
-            "path": destination.relative_to(ROOT).as_posix(), "historical_notes_rewritten": False}
+    import workspace_home_renderer as home
+    args = dict(runtime=ROOT, workspace=ROOT, vault_rel=str(cfg["vault"]), display_name=str(cfg["display_name"]),
+                package_version=str(cfg["package_version"]), entries=home.validate_entries(cfg.get("entry_contract")))
+    if hasattr(home, "render_result"):
+        result = home.render_result(**args)
+    else:  # sync_shared_surface.py renews this file in a workspace that keeps its older tools; their render() raises when it fails
+        home.render(**args)
+        result = {"status": "updated"}
+    answer = {"status": "home_kept" if result['status'] == 'kept' else "home_refreshed",
+              "writes": int(result['status'] == 'updated'), "path": "index.html",
+              "historical_notes_rewritten": False}
+    if result['status'] == 'kept':
+        answer.update(reason=result['reason'], reader_notice=home.reader_notice(result))
+    return answer
 
 
 def _reader_origin() -> tuple[str, str]:

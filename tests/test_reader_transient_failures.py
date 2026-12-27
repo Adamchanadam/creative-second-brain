@@ -10,6 +10,8 @@ import sys
 import tempfile
 import threading
 import unittest
+from urllib.error import HTTPError
+from urllib.request import ProxyHandler, Request, build_opener
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +25,31 @@ spec.loader.exec_module(brain)
 
 
 class ReaderTransportTests(unittest.TestCase):
+    def test_refused_posts_keep_their_status(self):
+        from test_reader_service_lifecycle import make_workspace
+        with tempfile.TemporaryDirectory(dir=__import__('os').environ.get('BRAIN_TEST_TMPDIR')) as folder:
+            service = server.NebulaServer(make_workspace(Path(folder), 'refusal'), 0, 20)
+            thread = threading.Thread(target=service.serve_forever, daemon=True)
+            thread.start()
+            try:
+                opener = build_opener(ProxyHandler({}))
+                for size, count in ((2, 200), (20000, 50)):
+                    for _ in range(count):
+                        request = Request(service.origin + '/api/handoff', data=b'x' * size,
+                                          headers={'Origin': service.origin}, method='POST')
+                        with self.assertRaises(HTTPError) as caught:
+                            opener.open(request, timeout=5)
+                        self.assertEqual(caught.exception.code, 403)
+                request = Request(service.origin + '/api/inbox-image', data=b'x' * (25 * 1024 * 1024 + 1),
+                                  headers={'Origin': service.origin}, method='POST')
+                with self.assertRaises(HTTPError) as caught:
+                    opener.open(request, timeout=10)
+                self.assertEqual(caught.exception.code, 403)
+            finally:
+                service.shutdown()
+                service.server_close()
+                thread.join(5)
+
     def response(self, payload=None):
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))

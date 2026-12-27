@@ -272,6 +272,12 @@ def generate_incremental_outcome(
     index_path = index_pages[0] if index_pages else output_dir / "index.html"
     portal.write_text(render_portal_markdown(entries, portal, vault), encoding="utf-8")
     paused = paused_nebula(nebula_report.get("nebula"))
+    nebula = nebula_report.get('nebula') or {}
+    home = ({'status': 'kept', 'reason': str(paused.get('reason') or '')} if paused
+            else dict(nebula.get('home') or {'status': 'skipped', 'reason': 'nebula not installed'}))
+    shell_failures = nebula_report.get('shell_failures', [])
+    if shell_failures:
+        home['shell_failures'] = shell_failures
     return {
         "status": "ready",
         "incremental": True,
@@ -288,6 +294,7 @@ def generate_incremental_outcome(
         "completed_refresh": current_result.get("completed_refresh", {}),
         "cleaned_retired_taste_routes": [str(path) for path in cleaned_retired_routes],
         "historical_warnings": warnings,
+        "home": home,
         "validation_manifest": outcome_manifest(),
         **({"nebula": paused} if paused else {}),
     }
@@ -295,14 +302,6 @@ def generate_incremental_outcome(
 
 
 
-
-
-def thinking_needs_review(output_dir: Path) -> bool:
-    path = output_dir / 'thinking.html'
-    if not path.is_file():
-        return True
-    match = re.search(r'<script type="application/json" id="catalog-data">(.*?)</script>', path.read_text(encoding='utf-8'), re.S)
-    return not match or any(row.get('needs_review') for row in json.loads(match.group(1))['items'])
 
 
 def paused_nebula(value: object) -> dict[str, object] | None:
@@ -339,11 +338,14 @@ def refresh_outcome_index(*, vault: Path, output_dir: Path | None = None,
     pages = write_paginated_index(entries, output_dir, page_size, vault=vault,
                                   defer_nebula=defer_nebula, nebula_report=nebula_report)
     portal.write_text(render_portal_markdown(entries, portal, vault), encoding="utf-8")
-    result = {"status": "needs_review" if warnings or thinking_needs_review(output_dir) else "ready",
-              "thinking_status": "needs_review" if thinking_needs_review(output_dir) else "ready",
+    thinking_status = "needs_review" if nebula_report.get("thinking_needs_review") else "ready"
+    result = {"status": "needs_review" if warnings or thinking_status == "needs_review" else "ready",
+              "thinking_status": thinking_status,
               "html_index": str(pages[0]), "source_count": len(entries),
               "index_pages": [str(p) for p in pages], "historical_warnings": warnings,
               "obsidian_portal": str(portal), "historical_pages_rewritten": 0}
+    if nebula_report.get('shell_failures'):
+        result['shell_failures'] = nebula_report['shell_failures']
     if not defer_nebula:  # the caller that defers the nebula (reader service, release gate, thinking archive) rebuilds it itself
         result["nebula"] = nebula_report.get("nebula") or {"status": "not_installed"}
     return result
@@ -635,9 +637,10 @@ def generate_outcome_page(source_id: str, vault: Path, output: Path | None = Non
         method_verification=method_verification,
     ))
     try:
-        from .reader_shell import apply_theme, atomic_reader_write, catalogue_projection_lock
+        from .reader_shell import apply_theme, atomic_reader_write, catalogue_projection_lock, write_shell
     except ImportError:
-        from reader_shell import apply_theme, atomic_reader_write, catalogue_projection_lock
+        from reader_shell import apply_theme, atomic_reader_write, catalogue_projection_lock, write_shell
+    shell_failures = write_shell(output.parent)
     page = page.replace('<section class="vault-body">', prior_knowledge_effect_block(vault, source_id, output.parent)
                         + related_source_block(vault, source_id, output.parent) + '<section class="vault-body">', 1)
     page = apply_theme(page, output, vault, 'knowledge')
@@ -647,6 +650,7 @@ def generate_outcome_page(source_id: str, vault: Path, output: Path | None = Non
     return {
         "status": "ready",
         "source_id": source_id,
+        "shell_failures": shell_failures,
         "output": str(output),
         "source_note": str(source_note),
         "application_note": str(app_note),
@@ -868,6 +872,10 @@ def outcome_manifest() -> dict[str, object]:
         }
 
 
+def saved_source_title_summary(source_fields: dict, source_body: str) -> tuple[str, str]:
+    return reader_title_from_saved_source(source_fields, source_body), str(source_fields.get("summary") or "")
+
+
 def outcome_index_entry(source_id: str, vault: Path, page_path: Path) -> dict[str, object]:
     source_note = resolve_source_note(vault, source_id)
     app_note = resolve_application_note(vault, source_id, source_note)
@@ -881,10 +889,11 @@ def outcome_index_entry(source_id: str, vault: Path, page_path: Path) -> dict[st
     asset_path = first_source_preview(vault, source_fields, app_fields)
     direct_source_url = str(source_fields.get("source_url") or "")
     original_source_url = str(source_fields.get("_original_source_url") or "")
+    title, summary = saved_source_title_summary(source_fields, source_body)
     return {
         "source_id": source_id,
-        "title": reader_title_from_saved_source(source_fields, source_body),
-        "summary": str(source_fields.get("summary") or ""),
+        "title": title,
+        "summary": summary,
         "source_url": direct_source_url or original_source_url,
         "source_url_label": "打開原文 URL" if original_source_url and not direct_source_url else "打開原 URL",
         "source_input_kind": str(source_fields.get("source_input_kind") or "url"),
@@ -1356,7 +1365,7 @@ def reader_safe_application_body(app_body: str, reader_title: str) -> str:
     legacy_heading = re.compile(
         rf"(?m)^#\s+{re.escape(source_work_title)}\s*\\+\s*—\s*個人應用\s*$"
     )
-    return legacy_heading.sub(f"# {source_work_title} — 個人應用", safe_body)
+    return legacy_heading.sub(lambda _: f"# {source_work_title} — 個人應用", safe_body)
 
 
 def vault_relative(path: Path, vault: Path) -> str:
@@ -2855,6 +2864,7 @@ def write_paginated_index(entries: list[dict[str, object]], output_dir: Path, pa
     except ModuleNotFoundError:
         from outcome_catalog import write_catalog_pages
     answers = []
+    shell_failures = []
     research = research_catalog_projection(vault) if vault is not None else {"topics": [], "materials": [], "snapshot": ""}
     catalog_entries = enrich_research_catalog_entries(entries, research["materials"], vault=vault)
     if vault is not None and not defer_nebula:
@@ -2876,10 +2886,13 @@ def write_paginated_index(entries: list[dict[str, object]], output_dir: Path, pa
             answers = archive.export_records(vault, output_dir)
             paths = write_catalog_pages(
                 catalog_entries, output_dir, page_size, answers, vault=vault,
-                research_topics=research["topics"], research_materials=research["materials"], research_snapshot=research["snapshot"],
+                research_topics=research["topics"], research_materials=research["materials"], research_snapshot=research["snapshot"], shell_report=shell_failures,
             )
     else:
-        paths = write_catalog_pages(catalog_entries, output_dir, page_size)
+        paths = write_catalog_pages(catalog_entries, output_dir, page_size, shell_report=shell_failures)
+    if nebula_report is not None:
+        nebula_report['thinking_needs_review'] = any(row.get('status') == 'needs_review' or row.get('warnings') for row in answers)
+        nebula_report['shell_failures'] = shell_failures
     # Existing bookmarks remain readable; only owned legacy page-NNN outputs
     # change. No source outcome page is regenerated or removed here.
     try:

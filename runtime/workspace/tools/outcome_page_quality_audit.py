@@ -492,13 +492,15 @@ def audit_page(page_path: Path, vault: Path) -> dict[str, object]:
     duplicate_content_issues = content_repetition_issues(reader_html)
     generic_text_issues = generic_reader_text_issues(text)
     style_issues = reader_style_issues(text)
-    reader_surface_issues = reader_surface_text_issues(text, "page")
+    source_title = str(read_markdown_record(source_note)[0].get('title') or '') if source_note else ''
+    placeholder_terms = [term for term in PLACEHOLDER_TERMS if term not in source_title]
+    reader_surface_issues = reader_surface_text_issues(text, "page", placeholder_terms)
     html_surface_issues = reader_surface_internal_message_errors(
         [visible_text(html_text)],
         context="page_html",
     )
     internal_hits = [term for term in INTERNAL_LANGUAGE_TERMS if term in text]
-    placeholder_issues = placeholder_terms_in(text + "\n" + reader_html)
+    placeholder_issues = [term for term in placeholder_terms_in(text + "\n" + reader_html) if term in placeholder_terms]
     issues = (
         missing_texts
         + asset_issues
@@ -947,7 +949,7 @@ def visible_text(html_text: str) -> str:
     return html.unescape(re.sub(r"\s+", " ", without_tags)).strip()
 
 
-def reader_surface_text_issues(text: str, surface: str) -> list[str]:
+def reader_surface_text_issues(text: str, surface: str, placeholder_terms=PLACEHOLDER_TERMS) -> list[str]:
     issues = []
     issues.extend(reader_surface_internal_message_errors([text], context=surface))
     for term in INTERNAL_LANGUAGE_TERMS:
@@ -960,7 +962,8 @@ def reader_surface_text_issues(text: str, surface: str) -> list[str]:
         if term in text:
             issues.append(f"{surface} forbidden reader style text: {term}")
     for term in placeholder_terms_in(text):
-        issues.append(f"{surface} placeholder text: {term}")
+        if term in placeholder_terms:
+            issues.append(f"{surface} placeholder text: {term}")
     return issues
 
 
