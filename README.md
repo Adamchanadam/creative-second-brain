@@ -139,19 +139,20 @@ AI 會先檢查電腦，再一次問齊：你的顯示名稱、筆記庫名稱�
 
 ### 其他操作在 AI 對話做
 
-先讓 AI 打開你的第二大腦資料夾，再把指令貼到對話。Codex 用 `$brain-`，Claude Code 和 Antigravity 用 `/brain-`。記不住就到首頁「全部操作」按一下複製。
+先讓 AI 打開你的第二大腦資料夾，再把指令貼到對話。下面是 Claude Code 和 Antigravity 的寫法；用 Codex 的話，把開頭的 `/` 換成 `$`，例如 `$brain-guide`。記不住就到首頁「全部操作」按一下複製。
 
 | 想做甚麼 | 貼到 AI 對話的例子 |
 |---|---|
-| 把材料變成作品 | `$brain-create 請用庫內的學習方法材料，整理一份給同學看的報告。` |
-| 為存好的文章畫資訊圖 | `$brain-infographic`：在首頁選好文章，再複製指令 |
-| 長期研究一個主題 | `$brain-research` |
-| 評估新材料值不值得存 | `$brain-grow` |
-| 修復指定問題 | `$brain-fix`，後面補上材料名稱或問題描述 |
-| 整理目錄、接續工作、核對 | `$brain-tidy`、`$brain-resume`、`$brain-check` |
-| 打開首頁、打開知識星雲 | `$brain-guide`、`$brain-nebula` |
+| 打開首頁 | `/brain-guide` |
+| 打開知識星雲 | `/brain-nebula` |
+| 把材料變成作品 | `/brain-create 請用庫內的學習方法材料，整理一份給同學看的報告。` |
+| 為存好的文章畫資訊圖 | `/brain-infographic`：在首頁選好文章，再複製指令 |
+| 長期研究一個主題 | `/brain-research` |
+| 評估新材料值不值得存 | `/brain-grow` |
+| 修復指定問題 | `/brain-fix`，後面補上材料名稱或問題描述 |
+| 整理目錄、接續工作、核對 | `/brain-tidy`、`/brain-resume`、`/brain-check` |
 
-首頁那五件事也可以在 AI 對話做：`$brain-url`、`$brain-text`、`$brain-image`、`$brain-ask`、`$brain-think`。
+首頁那五件事也可以在 AI 對話做：`/brain-url`、`/brain-text`、`/brain-image`、`/brain-ask`、`/brain-think`。
 
 AI 答問題時可以追問：「哪些有資料支持？哪些是你推論的？」
 
@@ -166,7 +167,7 @@ AI 答問題時可以追問：「哪些有資料支持？哪些是你推論的�
 
 ### 更新
 
-輸入 `$brain-update`。先關閉 Obsidian，更新期間不要存入新內容，可能要幾分鐘。筆記和設定會保留；新版核對不過，會自動退回舊版。
+輸入 `/brain-update`（Codex 用 `$brain-update`）。先關閉 Obsidian，更新期間不要存入新內容，可能要幾分鐘。筆記和設定會保留；新版核對不過，會自動退回舊版。
 
 AI 說找不到這個指令？你裝的是舊版。把 [最新 ZIP](https://github.com/Adamchanadam/creative-second-brain/releases/latest) 和 [安裝提示文字](install-prompt.txt) 交給它，說「幫我升級，保留所有筆記」就可以。
 
