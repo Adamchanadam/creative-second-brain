@@ -7,18 +7,30 @@
 <p align="center">你的材料，你的第二大腦。<br>仰望知識的星空，讓想法相遇。</p>
 <p align="center">把文章、文字和圖片交給 AI，整理成你自己的知識庫。<br>之後可以問、可以想、可以寫。</p>
 <p align="center"><sub>Adam Chan 作品｜AI 生活策展人｜<a href="https://ko-fi.com/adamchanadam">Ko-fi</a></sub></p>
+<p align="center"><sub>A personal knowledge base for Obsidian, run by your own Claude Code or Codex. Interface in Traditional Chinese.</sub></p>
 
-![創造型第二大腦首頁：保存後的材料、入口與目前狀態](runtime/workspace/assets/brand/creative-second-brain-ui-1.png)
+<p align="center">
+  <a href="https://github.com/Adamchanadam/creative-second-brain/releases/latest"><img src="https://img.shields.io/github/v/release/Adamchanadam/creative-second-brain?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=8b6cf0" alt="最新版本"></a>
+  <img src="https://img.shields.io/badge/Windows-%E5%B7%B2%E9%A9%97%E6%94%B6-4c8bf5" alt="Windows 已驗收">
+  <img src="https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex-d9a441" alt="配合 Claude Code 或 Codex">
+</p>
 
-*打開首頁，會看到哪些文章還沒想過、哪些主題有不同意見。貼上網址、文字或圖片，按一下，AI 便在背後讀完、整理好並存起來，進度和結果都在首頁。每一頁都能搜尋全部內容。*
+<p align="center"><a href="#features">認識功能</a> · <a href="#install">開始安裝</a> · <a href="#use">日常使用</a> · <a href="#keep">更新與備份</a> · <a href="#notes">使用前要知道</a></p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset=".github/media/home.png">
+    <img src=".github/media/demo.webp" width="900" alt="示範：在首頁貼上網址，按一下，AI 在背後讀完、分析、檢查並存好；之後問一句，答案附上出處。">
+  </picture>
+</p>
+
+<p align="center"><sub>貼上網址，按一下，AI 便在背後做完。之後問一句，答案附出處。畫面用示例內容，過程已加快。</sub></p>
 
 你有沒有存下很多文章，真正要用時，卻想不起哪一篇說過甚麼？
 
 交給它，AI 會存好原文、整理重點，再連到你以前存過的東西。下次問一句，它從你自己的材料找答案，附上出處。
 
 **你只管給材料、提問題。安裝和整理由 AI 動手，做不做由你決定。**
-
-[認識功能](#features) · [開始安裝](#install) · [日常使用](#use) · [更新與備份](#keep)
 
 <a id="features"></a>
 ## 可以做甚麼
@@ -31,22 +43,30 @@
 - **做成品**：寫報告、比較或文章，也可以畫資訊圖。成品不會自動存回知識庫。
 - **維護**：接續中斷的工作、修復內容、整理目錄、更新版本。
 
-![知識成果：把已保存材料整理成可閱讀的成果頁](runtime/workspace/assets/brand/creative-second-brain-ui-2.png)
+- **首頁**：哪些文章還沒想過、哪些主題有不同意見，一打開就看到。每一頁都能搜尋全部內容。
 
-*文章頁：重點、來源和資訊圖放在一起，也能跳到它在星雲的位置。*
+| 文章頁 | 知識星雲 |
+|---|---|
+| ![文章頁：重點、來源和資訊圖放在一起](runtime/workspace/assets/brand/creative-second-brain-ui-2.png) | ![知識星雲：星是文章和概念，線是它們的關係](runtime/workspace/assets/brand/creative-second-brain-ui-3.png) |
+| 重點、來源和資訊圖放在一起，也能跳到它在星雲的位置。 | 星是文章和概念，線是它們的關係。 |
 
-![知識星雲：以關係探索已保存的知識](runtime/workspace/assets/brand/creative-second-brain-ui-3.png)
+這兩張截圖來自作者自己的知識庫。剛裝好時，你的知識庫是空的。
 
-*知識星雲：星是文章和概念，線是它們的關係。*
-
-截圖內容是示例，剛裝好時知識庫是空的。
-
-例如，你正在準備一份「怎樣學得更有效」的報告：先保存幾篇學習方法的文章，再請 AI 比較它們的共同點與分歧，最後用這些材料整理報告。日後讀到新文章，也能回頭看看它補充或挑戰了甚麼。
+例如，你要準備一份「怎樣學得更有效」的報告：先存幾篇學習方法的文章，請 AI 比較共同點與分歧，再用這些材料整理報告。日後讀到新文章，可以回頭看它補充或挑戰了甚麼。
 
 <a id="install"></a>
 ## 安裝
 
-### 開始前：你要先準備的東西
+1. 下載 [最新正式版本](https://github.com/Adamchanadam/creative-second-brain/releases/latest) 的 `creative-second-brain-版本號.zip`。
+2. 把 ZIP 和 [安裝提示文字](install-prompt.txt) 交給你電腦上的 Claude Code 或 Codex。它會檢查電腦、問你幾條問題，然後動手安裝。
+3. 照 AI 的提示，在 Obsidian 完成三個小步驟，便拿到自己的首頁。
+
+**已經有 Obsidian 筆記？先告訴 AI。** 目前接不進來，要另開一個新的知識庫，原來的筆記不會被搬動或覆寫。用本工具 1.9.15 或之後版本建立的，可以升級。
+
+下面是每一步的細節。
+
+<details>
+<summary><strong>開始前要準備甚麼</strong></summary>
 
 - **一部 Windows 電腦**，用來保存筆記。
 - **一個能操作你電腦檔案的 AI 工具**，例如 Codex 或 Claude Code，先裝好並登入。只有網頁聊天的 AI 裝不了。Google Antigravity、騰訊 WorkBuddy 等可以試，但未驗收。AI 服務的收費另計。
@@ -54,13 +74,19 @@
 
 Obsidian、Python、Node 不用先裝，AI 檢查後會問你，你同意才裝。
 
-### 1. 取得完整安裝包
+</details>
+
+<details>
+<summary><strong>第 1 步：取得完整安裝包</strong></summary>
 
 打開 [最新正式版本](https://github.com/Adamchanadam/creative-second-brain/releases/latest)，在 **Assets（下載檔案）** 中下載名稱為 `creative-second-brain-版本號.zip` 的檔案。
 
 不要選 `Source code (zip)` 或 `Source code (tar.gz)`；那是程式原始檔，不是完整安裝包。把下載好的 ZIP 交給 AI，或告訴它 ZIP 在你電腦上的位置。
 
-### 2. 請 AI 處理安裝
+</details>
+
+<details>
+<summary><strong>第 2 步：請 AI 處理安裝</strong></summary>
 
 打開 [安裝提示文字](install-prompt.txt)，把全文複製到同一個 AI 對話，並告訴它：
 
@@ -68,9 +94,10 @@ Obsidian、Python、Node 不用先裝，AI 檢查後會問你，你同意才裝�
 
 AI 會先檢查電腦，再一次問齊：你的顯示名稱、筆記庫名稱、放在哪裏、可不可以裝缺少的工具。最後會問要不要在其他專案也能查這個知識庫；用 Claude Code 的話請答要，它的 `/brain-` 指令靠這一步加入。
 
-**已經有 Obsidian 筆記？先告訴 AI。** 目前接不進來，要另開一個新的知識庫，原來的筆記不會被搬動或覆寫。用本工具 1.9.15 或之後版本建立的，可以升級。
+</details>
 
-### 3. 完成 Obsidian 必要設定，拿到自己的首頁
+<details>
+<summary><strong>第 3 步：完成 Obsidian 必要設定</strong></summary>
 
 下面三步是唯一要你在 Obsidian 畫面完成的設定，其餘交給 AI。AI 建好筆記庫後會提示你：
 
@@ -84,10 +111,12 @@ AI 會先檢查電腦，再一次問齊：你的顯示名稱、筆記庫名稱�
 
 裝好後，AI 會給你首頁和筆記的位置，並說明哪些功能能用、哪些還不能。
 
+</details>
+
 <a id="use"></a>
 ## 日常使用
 
-有五件事可以直接在首頁做，不用打開 AI 對話：
+### 這五件事在首頁按一下就可以
 
 | 想做甚麼 | 在首頁怎樣做 | 通常要多久 |
 |---|---|---|
@@ -101,24 +130,23 @@ AI 會先檢查電腦，再一次問齊：你的顯示名稱、筆記庫名稱�
 
 首頁直接叫 AI 暫時只支援 Windows。直接開啟離線檔案，或找不到可用的 AI 時，首頁改為提供複製指令，貼到 AI 對話便可。影片裏提到的作品名稱不會上網核對，會標示「未核對」。
 
-其他操作在 AI 對話做。先讓 AI 打開你的第二大腦資料夾，再把指令貼到對話；Codex 用 `$brain-`，Claude Code 用 `/brain-`。記不住就到首頁「全部操作」按一下複製。
+### 其他操作在 AI 對話做
+
+先讓 AI 打開你的第二大腦資料夾，再把指令貼到對話。Codex 用 `$brain-`，Claude Code 用 `/brain-`。記不住就到首頁「全部操作」按一下複製。
 
 | 想做甚麼 | 貼到 AI 對話的例子 |
 |---|---|
-| 開啟自己的首頁 | `$brain-guide` |
-| 保存一篇文章 | `$brain-url`，後面貼上文章網址 |
-| 保存一段文字 | `$brain-text`，下一行貼上完整原文 |
-| 保存一張圖片 | `$brain-image`，並附上原圖 |
-| 問一句，找回存過的內容 | `$brain-ask 我存過哪些關於學習方法的文章？` |
-| 為已入庫知識製作資訊圖 | `$brain-infographic`：在首頁選好文章，再複製指令 |
-| 修復指定問題 | `$brain-fix`，後面補上材料名稱或問題描述 |
-| 用已存材料思考 | `$brain-think 請比較庫內不同學習方法的共同點與分歧，列出依據。` |
 | 把材料變成作品 | `$brain-create 請用庫內的學習方法材料，整理一份給同學看的報告。` |
-| 看知識之間的關係 | `$brain-nebula` |
+| 為存好的文章畫資訊圖 | `$brain-infographic`：在首頁選好文章，再複製指令 |
+| 長期研究一個主題 | `$brain-research` |
+| 評估新材料值不值得存 | `$brain-grow` |
+| 修復指定問題 | `$brain-fix`，後面補上材料名稱或問題描述 |
+| 整理目錄、接續工作、核對 | `$brain-tidy`、`$brain-resume`、`$brain-check` |
+| 打開首頁、打開知識星雲 | `$brain-guide`、`$brain-nebula` |
 
-存好後打開文章頁看看。AI 答問題時可以追問：「哪些有資料支持？哪些是你推論的？」
+首頁那五件事也可以在 AI 對話做：`$brain-url`、`$brain-text`、`$brain-image`、`$brain-ask`、`$brain-think`。
 
-其他指令在首頁「全部操作」：評估新材料 `$brain-grow`、研究主題 `$brain-research`、整理目錄 `$brain-tidy`、接續工作 `$brain-resume`、核對 `$brain-check`。
+AI 答問題時可以追問：「哪些有資料支持？哪些是你推論的？」
 
 ### 星之搖籃
 
@@ -139,6 +167,7 @@ AI 會先檢查電腦，再一次問齊：你的顯示名稱、筆記庫名稱�
 
 備份整個第二大腦資料夾和技能包（AI 操作這套工具用的檔案），只存首頁連結沒有用。換電腦時，把備份交給新電腦上的 AI。
 
+<a id="notes"></a>
 ## 使用前要知道
 
 - 筆記在你電腦，但 AI 分析時會讀到內容；在首頁存入新材料時，AI 會讀到庫內筆記的副本，用來找出新舊之間的關連。敏感材料先確認能不能交給那個 AI 服務。
