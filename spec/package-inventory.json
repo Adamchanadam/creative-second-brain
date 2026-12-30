@@ -9,7 +9,7 @@
       {"command": "think", "skill": "brain-think", "role": "canonical"},
       {"command": "check", "skill": "brain-check", "role": "canonical"},
       {"command": "create", "skill": "brain-create", "role": "canonical"}, {"command": "fix", "skill": "brain-fix", "role": "canonical"},
-      {"command": "grow", "skill": "brain-grow", "role": "canonical"}, {"command": "guide", "skill": "brain-guide", "role": "canonical"},
+      {"command": "grow", "skill": "brain-grow", "role": "canonical"}, {"command": "guide", "skill": "brain-home", "role": "canonical"},
       {"command": "nebula", "skill": "brain-nebula", "role": "canonical"},
       {"command": "image", "skill": "brain-image", "role": "canonical"}, {"command": "infographic", "skill": "brain-infographic", "role": "canonical"}, {"command": "research", "skill": "brain-research", "role": "canonical"},
       {"command": "resume", "skill": "brain-resume", "role": "canonical"}, {"command": "text", "skill": "brain-text", "role": "canonical"},

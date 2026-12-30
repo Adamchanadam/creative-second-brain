@@ -71,7 +71,7 @@ const start = async (page, scene, skill, value) => { await open(page); await cho
     await show(page,[j]); const b=page.locator('.job-options button'); await b.click(); await contains(page,'請再試'); assert(await b.isEnabled());
   });
   await test('修 2 偵測失敗後按主按鈕重試', async page => {
-    const ai=ready=>({runner:{name:'claude'},ais:{claude:{ready,installed:true,label:'Claude',prefix:'$'},codex:{ready,installed:true,label:'Codex',prefix:'$'}}}); let calls=0;
+    const ai=ready=>({runner:{name:'claude'},ais:{claude:{ready,installed:true,label:'Claude',prefix:'/'},codex:{ready,installed:true,label:'Codex',prefix:'$'}}}); let calls=0;
     await post('/test/state',{ai:ai(null)}); await page.route('**/api/cradle/runners',async r=>{ calls++; if(calls===1) return r.fulfill({status:503,contentType:'application/json',body:'{}'}); await post('/test/state',{ai:ai(true)}); return r.fulfill({contentType:'application/json',body:'{}'}); });
     let reads=0, release; const checked=new Promise(resolve=>{release=resolve;}); page.on('response',r=>{if(r.url().endsWith('/api/home-state') && ++reads===2) release();}); await open(page); await checked; await page.evaluate(()=>new Promise(requestAnimationFrame)); await page.locator('#wd-in').fill('https://example.test/a'); await page.locator('.cmdbar .go').click(); await until(s=>s.requests.some(r=>r.path==='/api/cradle/jobs')); assert(calls>=2);
   });
@@ -100,7 +100,7 @@ const start = async (page, scene, skill, value) => { await open(page); await cho
   });
   await test('修 7 改選失敗後全頁字句還原，成功後不留錯誤', async page => {
     let fail=true; await page.route('**/api/cradle/settings',r=>fail?r.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'設定失敗'})}):r.continue()); await open(page); await page.locator('#wd-in').fill('https://example.test/a'); await page.locator('.ai-choice').click(); await page.locator('.ai-rows button').filter({hasText:'Codex'}).click(); await page.locator('.ai-error').filter({hasText:'設定失敗'}).waitFor();
-    await page.locator('.input-verdict').filter({hasText:'用 Claude 處理'}).waitFor({timeout:5000}); fail=false; await post('/test/state',{ai:{runner:{name:'codex'},ais:{claude:{ready:true,installed:true,label:'Claude',prefix:'$'},codex:{ready:true,installed:true,label:'Codex',prefix:'$'}}}}); await page.locator('.ai-rows button').filter({hasText:'Codex'}).click(); await page.locator('.input-verdict').filter({hasText:'用 Codex 處理'}).waitFor({timeout:5000}); await page.locator('#wd-in').click(); assert(!(await page.locator('.command-drop .after').innerText()).includes('設定失敗'));
+    await page.locator('.input-verdict').filter({hasText:'用 Claude 處理'}).waitFor({timeout:5000}); fail=false; await post('/test/state',{ai:{runner:{name:'codex'},ais:{claude:{ready:true,installed:true,label:'Claude',prefix:'/'},codex:{ready:true,installed:true,label:'Codex',prefix:'$'}}}}); await page.locator('.ai-rows button').filter({hasText:'Codex'}).click(); await page.locator('.input-verdict').filter({hasText:'用 Codex 處理'}).waitFor({timeout:5000}); await page.locator('#wd-in').click(); assert(!(await page.locator('.command-drop .after').innerText()).includes('設定失敗'));
   });
   await test('修 8 第一篇加入後移除空地圖', async page => {
     await post('/test/state',{jobs:[job('eight',{status:'done',result:{title:'第一篇',node:{i:'NEW',k:'s',t:'第一篇',g:-1,lone:1}}})]}); await page.goto(base+'/?count=0'); await page.locator('#wd[data-ready="1"]').waitFor(); await page.locator('.first-intro').getByText('第一篇存好了').waitFor(); assert.equal(await page.locator('.empty-map').count(),0);

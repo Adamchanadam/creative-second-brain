@@ -27,7 +27,7 @@ def synthetic_root(prefix: str) -> Path:
 class ConceptRelatedLinksPreservedTests(unittest.TestCase):
     """A normal projection must not erase generated related-concept links."""
 
-    CONCEPT = "AI 採用成效衡量"
+    CONCEPT = "慢發酵的風味"
     OLD_SOURCE = "SRC-OLD"
     NEW_SOURCE = "SRC-NEW"
     OLD_RECORDS = ("KP-LEGACY-A", "KP-LEGACY-B")
@@ -39,10 +39,10 @@ class ConceptRelatedLinksPreservedTests(unittest.TestCase):
     REVISION_A_RECORD = "KP-REVISION-A"
     REVISION_B_RECORD = "KP-REVISION-B"
     LINKS = (
-        "[[Agent 採用證據需要外推限制]]",
-        "[[Agent 擴張可完成工作的範圍]]",
-        "[[高階 AI 採用需要信任、防護欄和團隊決策速度]]",
-        "[[人的角色由操作者轉向監督者]]",
+        "[[溫度決定發酵速度]]",
+        "[[酵種需要定時餵養]]",
+        "[[高含水麵團需要摺疊、時間和耐性]]",
+        "[[烤箱蒸氣影響外皮]]",
     )
 
     def setUp(self) -> None:

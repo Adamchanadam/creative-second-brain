@@ -13,7 +13,7 @@ from bs4 import BeautifulSoup
 ROOT = Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
 ENTRIES = (
-    ("guide", "brain-guide", 1, "入口", "首頁／版本"),
+    ("guide", "brain-home", 1, "入口", "首頁／版本"),
     ("url", "brain-url", 2, "收集", "文章／論文／影片字幕"),
     ("text", "brain-text", 3, "收集", "完整文字"),
     ("image", "brain-image", 4, "收集", "原圖"),
@@ -32,7 +32,7 @@ ENTRIES = (
 CONTRACT_PROMPTS = {
     "think": "$brain-think [問題]", "url": "$brain-url [網址]", "text": "$brain-text\n[貼上原文]",
     "image": "$brain-image [附上一張圖片]", "grow": "$brain-grow [來源]", "create": "$brain-create [想做的成品]",
-    "research": "$brain-research 查看目前研究主題", "tidy": "$brain-tidy", "guide": "$brain-guide", "nebula": "$brain-nebula",
+    "research": "$brain-research 查看目前研究主題", "tidy": "$brain-tidy", "guide": "$brain-home", "nebula": "$brain-nebula",
     "check": "$brain-check [來源或工作編號]", "resume": "$brain-resume [來源或工作編號]",
     "fix": "$brain-fix [來源或問題描述]", "update": "$brain-update",
     "infographic": "$brain-infographic <知識頁ID>",
@@ -54,7 +54,7 @@ def assert_page_prompts(page: Path, expected: dict[str, str]) -> None:
     assert [field["id"].removeprefix("daily-") for field in fields] == [key for key, *_ in ENTRIES]
     for key, *_ in ENTRIES:
         field = soup.select_one("#daily-" + key)
-        assert field is not None and field.get_text() == expected[key], key
+        assert field is not None and field.get_text() == "/" + expected[key].removeprefix("$"), key
 
 
 def main() -> int:
@@ -97,14 +97,14 @@ def main() -> int:
     assert len(fields) == len(ENTRIES)
     assert {field["id"].removeprefix("public-command-") for field in fields} == {key for key, *_ in ENTRIES}
     assert {item.get_text(strip=True) for item in home_soup.select(".op code")} >= {
-        "$brain-guide", "$brain-think", "$brain-nebula",
+        "/brain-home", "/brain-think", "/brain-nebula",
     }
     for key, skill, order, group, label in ENTRIES:
         field = home_soup.select_one("#public-command-" + key)
         assert field is not None and field.get_text() == CONTRACT_PROMPTS[key], skill
         metadata = workspace / ".agents" / "skills" / skill / "agents" / "openai.yaml"
         content = metadata.read_text(encoding="utf-8")
-        expected_title = f"{order:02d} {group}｜/{skill}｜{label}"
+        expected_title = f"{order:02d} {group}｜${skill}｜{label}"
         assert metadata.is_file() and json.dumps(CONTRACT_PROMPTS[key], ensure_ascii=False) in content, skill
         assert "display_name: " + json.dumps(expected_title, ensure_ascii=False) in content, skill
         assert "display_name: " + json.dumps(registry[key]["home_title"], ensure_ascii=False) not in content, skill

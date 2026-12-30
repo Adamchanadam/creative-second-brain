@@ -475,5 +475,94 @@ class GlobalEntryTests(unittest.TestCase):
         self.assertNotIn("全域轉介入口", ask)
         self.assertNotIn(self.home, [Path.home()])
 
+class AlignTests(unittest.TestCase):
+    """A command was renamed from brain-old to brain-new; only already registered homes follow by themselves."""
+    def setUp(self):
+        self.base = SCRATCH / ("global-align-test-" + uuid4().hex)
+        self.home = self.base / "home"
+        self.home.mkdir(parents=True)
+        self.addCleanup(shutil.rmtree, self.base, True)
+        sys.path.insert(0, str(TOOL.parent))
+        import global_entry
+        self.tool = global_entry
+        self.ws = self.workspace("ws-one")
+
+    def workspace(self, name, *entries):
+        root = make_workspace(self.base / name, name, list(entries) or ["brain-old", "brain-url"])
+        self.assertEqual(run_tool("install", self.home, root)[0], 0)
+        return root
+
+    def rename(self, root):
+        config = json.loads((root / "brain.json").read_text(encoding="utf-8"))
+        config["entry_contract"][0]["skill"] = "brain-new"
+        (root / "brain.json").write_text(json.dumps(config, ensure_ascii=False), encoding="utf-8")
+
+    def names(self):
+        return {p.parent.name for p in self.home.glob(".claude/skills/brain-*/SKILL.md")}
+
+    def live(self):
+        return {k: v for k, v in files_under(self.home).items() if "/backups/" not in k}
+
+    def test_new_name_replaces_old_and_a_rollback_restores_every_byte(self):
+        before, config = self.live(), (self.ws / "brain.json").read_bytes()
+        self.rename(self.ws)
+        self.assertEqual(self.tool.align(self.ws, self.home)["status"], "aligned")
+        self.assertEqual(self.names(), {"brain-ask", "brain-new", "brain-url"})
+        (self.ws / "brain.json").write_bytes(config)
+        self.tool.align(self.ws, self.home)
+        self.assertEqual(self.live(), before)
+
+    def test_old_name_stays_while_another_workspace_needs_it_or_cannot_be_read(self):
+        other = self.workspace("ws-two")
+        self.rename(self.ws)
+        self.tool.align(self.ws, self.home)
+        self.assertLessEqual({"brain-old", "brain-new"}, self.names())
+        (other / "brain.json").write_text("{", encoding="utf-8")
+        self.tool.align(self.ws, self.home)
+        self.assertIn("brain-old", self.names())
+
+    def test_last_workspace_to_move_removes_the_old_name(self):
+        other = self.workspace("ws-two")
+        for root in (self.ws, other):
+            self.rename(root)
+            self.tool.align(root, self.home)
+        self.assertNotIn("brain-old", self.names())
+
+    def test_nothing_is_written_when_not_registered_or_the_registry_is_damaged(self):
+        stranger = make_workspace(self.base / "stranger", "stranger", ["brain-new"])
+        before = files_under(self.home)
+        self.assertEqual(self.tool.align(stranger, self.home)["status"], "skipped")
+        self.assertEqual(files_under(self.home), before)
+        (self.home / REGISTRY_REL).write_text("{", encoding="utf-8")
+        before = files_under(self.home)
+        with self.assertRaises(SystemExit):
+            self.tool.align(self.ws, self.home)
+        self.assertEqual(files_under(self.home), before)
+
+    def test_a_file_of_the_user_is_never_replaced(self):
+        mine = self.home / ".claude/skills/brain-new/SKILL.md"
+        mine.parent.mkdir(parents=True)
+        mine.write_text("mine", encoding="utf-8")
+        self.rename(self.ws)
+        self.assertEqual(self.tool.align(self.ws, self.home)["kept_not_ours"], [".claude/skills/brain-new/SKILL.md"])
+        self.assertEqual(mine.read_text(encoding="utf-8"), "mine")
+
+    def test_a_link_out_of_home_stops_everything(self):
+        outside, link = self.base / "outside", self.home / ".claude/skills/brain-new"
+        outside.mkdir()
+        if not make_link(link, outside):
+            self.skipTest("links are not available")
+        self.addCleanup(drop_link, link)
+        self.rename(self.ws)
+        before = files_under(self.home)
+        self.assertEqual(self.tool.align(self.ws, self.home)["status"], "skipped")
+        self.assertEqual((files_under(self.home), list(outside.iterdir())), (before, []))
+
+    def test_remove_also_clears_a_retired_name(self):
+        self.rename(self.ws)
+        self.assertEqual(run_tool("remove", self.home, self.ws)[0], 0)
+        self.assertEqual(self.names(), set())
+
+
 if __name__ == "__main__":
     unittest.main()

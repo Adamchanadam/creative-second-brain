@@ -104,11 +104,11 @@ def main() -> int:
     registry = json.loads((ROOT / "spec" / "command-registry.json").read_text(encoding="utf-8"))["commands"]
     assert registry["fix"]["entry"].endswith("rail inspect --job-id <JOB_ID>")
     assert "add-infographic" not in registry["fix"]["entry"]
-    assert "正式入庫後" in registry["text"]["purpose"]
-    assert "原圖" in registry["image"]["purpose"] and "畫圖" in registry["image"]["purpose"]
+    assert "保留原文" in registry["text"]["purpose"]
+    assert "不是用來畫圖" in registry["image"]["purpose"]
     assert registry["infographic"]["entry"].endswith("rail add-infographic --source-id <知識頁ID>")
     assert registry["infographic"]["host_prompt"] == "$brain-infographic <知識頁ID>"
-    assert "可選資訊圖" in registry["infographic"]["purpose"]
+    assert "已存好" in registry["infographic"]["purpose"]
     payloads = setup_workspace.skill_entry_payloads("public-portable")
     assert "資訊圖不阻礙文字成果" in payloads[".agents/skills/brain-text/SKILL.md"].decode("utf-8")
     fix_skill = payloads[".agents/skills/brain-fix/SKILL.md"].decode("utf-8")

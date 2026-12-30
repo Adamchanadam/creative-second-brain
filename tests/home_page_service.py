@@ -68,7 +68,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == '/api/cradle/ask':
                 return self.reply({'job': STATE['ask'], 'turns': STATE['turns']})
             if self.path == '/api/home-state':
-                return self.reply(STATE['ai'] or {'runner': {'name': 'claude'}, 'ais': {'claude': {'ready': True, 'installed': True, 'label': 'Claude', 'prefix': '$'}, 'codex': {'ready': True, 'installed': True, 'label': 'Codex', 'prefix': '$'}}})
+                return self.reply(STATE['ai'] or {'runner': {'name': 'claude'}, 'ais': {'claude': {'ready': True, 'installed': True, 'label': 'Claude', 'prefix': '/'}, 'codex': {'ready': True, 'installed': True, 'label': 'Codex', 'prefix': '$'}}})
             if self.path == '/api/ping':
                 return self.reply({})
             if self.path.startswith('/api/cradle/jobs/'):

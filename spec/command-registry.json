@@ -24,7 +24,7 @@
       "writes": [
         "explicit workspace job and vault"
       ],
-      "purpose": "保存公開文章、論文或已提交授權的 YouTube 字幕；不可把摘要或影片描述當全文。",
+      "purpose": "存一篇網上文章、論文，或有字幕的 YouTube 影片；讀到全文才會存。",
       "home_title": "保存文章、論文或影片字幕",
       "host_prompt": "$brain-url [網址]",
       "menu_order": 2,
@@ -36,7 +36,7 @@
       "writes": [
         "explicit workspace job and vault"
       ],
-      "purpose": "保存完整文字，保留原文、來源與知識分析；資訊圖可在正式入庫後按明示要求補做。",
+      "purpose": "存一段完整文字，保留原文並整理重點。",
       "home_title": "保存完整文字",
       "host_prompt": "$brain-text\n[貼上原文]",
       "menu_order": 3,
@@ -48,7 +48,7 @@
       "writes": [
         "explicit workspace job and vault"
       ],
-      "purpose": "把一張原圖作為知識來源，保留原圖並標示看不清的內容；不是畫圖或補圖。",
+      "purpose": "把一張現成的圖片存入知識庫，並讀出圖中內容；不是用來畫圖。",
       "home_title": "保存一張原圖",
       "host_prompt": "$brain-image [附上一張圖片]",
       "menu_order": 4,
@@ -60,7 +60,7 @@
       "writes": [
         "only a formal infographic revision for the named completed source"
       ],
-      "purpose": "為已入庫知識製作可選資訊圖；文字內容已完整入庫，不會因未製圖而受阻。原圖來源與新製資訊圖分開。",
+      "purpose": "為已存好的文章畫一張資訊圖。",
       "home_title": "為已入庫知識製作資訊圖",
       "host_prompt": "$brain-infographic <知識頁ID>",
       "menu_order": 15,
@@ -71,7 +71,7 @@
       "entry_kind": "read_only_query",
       "entry": "<workspace>/tools/brain_lookup.py",
       "writes": [],
-      "purpose": "唯讀查詢並引用知識庫，快答問題；不保存、不入庫、不修訂。",
+      "purpose": "問一句，從你存過的內容找答案並附出處；不會存成紀錄，也不改動知識庫。",
       "home_title": "只讀快答：問第二大腦",
       "host_prompt": "$brain-ask [問題]",
       "menu_order": 5,
@@ -83,7 +83,7 @@
       "writes": [
         "explicit answer or export paths"
       ],
-      "purpose": "根據庫內資料深入分析問題，保存可追溯的思考紀錄。",
+      "purpose": "就一條問題深入分析你存過的內容，完成後存成思考紀錄。",
       "home_title": "思考並保存紀錄",
       "host_prompt": "$brain-think [問題]",
       "menu_order": 5,
@@ -95,7 +95,7 @@
       "writes": [
         "only after the selected source passes the formal rail"
       ],
-      "purpose": "先評估你選定的探索來源能否補充知識庫；適合才進入正式保存。",
+      "purpose": "還未決定存不存？先評估一份新材料值不值得收，適合才正式存入。",
       "home_title": "評估探索來源",
       "host_prompt": "$brain-grow [來源]",
       "menu_order": 7,
@@ -107,7 +107,7 @@
       "writes": [
         "only a user-requested new work"
       ],
-      "purpose": "根據已保存材料製作比較、報告或創作；新作品不會自動入庫。",
+      "purpose": "用存過的內容寫報告、比較或文章；成品不會自動存回知識庫。",
       "home_title": "用知識創作",
       "host_prompt": "$brain-create [想做的成品]",
       "menu_order": 6,
@@ -119,7 +119,7 @@
       "writes": [
         "only explicit maintenance receipts or pages"
       ],
-      "purpose": "提出可連結、可覆核的整理建議，按需要更新知識目錄。",
+      "purpose": "找出可以連起來的知識並整理目錄；先提建議，由你決定。",
       "home_title": "整理知識與目錄",
       "host_prompt": "$brain-tidy",
       "menu_order": 12,
@@ -131,9 +131,9 @@
       "writes": [
         "rebuildable local reader projections only"
       ],
-      "purpose": "查看目前使用版本，或直接開啟已同步的第二大腦首頁與成果總覽。",
+      "purpose": "打開第二大腦首頁；也可以查看目前版本。",
       "home_title": "開啟第二大腦首頁",
-      "host_prompt": "$brain-guide",
+      "host_prompt": "$brain-home",
       "menu_order": 1,
       "menu_group": "入口",
       "menu_label": "首頁／版本"
@@ -143,7 +143,7 @@
       "writes": [
         "rebuildable local reader projections only"
       ],
-      "purpose": "直接開啟已同步的知識星雲，以關係探索已保存的知識。",
+      "purpose": "打開知識星雲，看文章和概念之間的關係。",
       "home_title": "開啟知識星雲",
       "host_prompt": "$brain-nebula",
       "menu_order": 13,
@@ -153,7 +153,7 @@
     "check": {
       "entry": "<workspace>/tools/brain.py doctor and targeted readback",
       "writes": [],
-      "purpose": "唯讀核對指定入庫成果和完成證據；不修復或重建。",
+      "purpose": "核對某一篇有沒有完整存好；只檢查，不修改。",
       "home_title": "核對指定成果",
       "host_prompt": "$brain-check [來源或工作編號]",
       "menu_order": 10,
@@ -165,7 +165,7 @@
       "writes": [
         "only the identified unfinished job after current instruction"
       ],
-      "purpose": "找回同一身份的中斷工作，保留已合格成果；可接續已入庫來源的明示補圖。",
+      "purpose": "接着做上次中斷的工作，包括未完成的存入及補資訊圖。",
       "home_title": "接續中斷工作",
       "host_prompt": "$brain-resume [來源或工作編號]",
       "menu_order": 9,
@@ -177,7 +177,7 @@
       "writes": [
         "only the named repair target"
       ],
-      "purpose": "修復指定知識成果、圖片或閱讀頁問題；補製資訊圖請使用 brain-infographic；不做全庫整理。",
+      "purpose": "修好你指出的一篇內容、圖片或閱讀頁的問題；加資訊圖用 brain-infographic，整理全庫用 brain-tidy。",
       "home_title": "修復指定問題",
       "host_prompt": "$brain-fix [來源或問題描述]",
       "menu_order": 11,
@@ -189,7 +189,7 @@
       "writes": [
         "only an explicitly chosen topic or task"
       ],
-      "purpose": "先查看或選定研究主題，再按使用者直接要求建立、續做或調整；PUBLIC 不提供背景排程。",
+      "purpose": "長期研究一個主題；你要求時才進行，不會自己定時執行。",
       "home_title": "研究主題",
       "host_prompt": "$brain-research 查看目前研究主題",
       "menu_order": 8,
@@ -201,7 +201,7 @@
       "writes": [
         "only verified managed runtime and entry files; never private knowledge data"
       ],
-      "purpose": "從唯一正式發布來源安全更新第二大腦，保留私人知識庫與本機設定。",
+      "purpose": "把第二大腦更新到最新版本；你的筆記和設定會保留。",
       "home_title": "安全更新第二大腦",
       "host_prompt": "$brain-update",
       "menu_order": 14,

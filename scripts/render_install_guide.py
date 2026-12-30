@@ -20,16 +20,15 @@ def render(root: Path, output: Path) -> None:
     if not isinstance(version, str) or not version:
         raise ValueError("product version is missing")
     rows = []
-    skills = [(key, "brain-" + key) for key, definition in registry["commands"].items()
+    skills = [key for key, definition in registry["commands"].items()
               if isinstance(definition, dict) and isinstance(definition.get("menu_order"), int) and is_menu_command(definition)]
     if not skills:
         raise ValueError("command registry has no daily entries")
-    for key, name in sorted(skills, key=lambda item: registry["commands"][item[0]]["menu_order"]):
+    for key in sorted(skills, key=lambda item: registry["commands"][item]["menu_order"]):
         definition = registry["commands"][key]
-        # The shared registry deliberately preserves the same `$brain-*`
-        # invocation that OPS exposes.  The installer verifies host discovery
-        # before it tells a user the entry is ready.
-        invocation = definition["host_prompt"]
+        # The registry stores the Codex form; the page shows the form of Claude Code
+        # and Antigravity and says above the cards how Codex differs.
+        invocation = "/" + definition["host_prompt"].removeprefix("$")
         title = html.escape(definition["home_title"])
         rows.append('<details class="prompt"><summary>' + title + '</summary><div class="prompt-body"><p>'
                     + html.escape(definition["purpose"]) + '</p><textarea id="daily-' + key

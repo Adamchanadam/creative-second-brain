@@ -275,7 +275,7 @@ class HomePageTests(unittest.TestCase):
         scenes = daily_home.load_scenes(RUNTIME / 'assets' / 'guide', ENTRIES)
         operations = scenes['operations']
         self.assertEqual(len(operations), 14)
-        self.assertEqual(set(operations), ({entry['skill'] for entry in ENTRIES} - {'brain-guide', 'brain-nebula'}) | {'brain-ask'})
+        self.assertEqual(set(operations), ({entry['skill'] for entry in ENTRIES} - {'brain-home', 'brain-nebula'}) | {'brain-ask'})
         self.assertEqual({key for key, row in operations.items() if 'home' in row},
                          {'brain-url', 'brain-text', 'brain-image', 'brain-ask', 'brain-think'})
         page = home.document(**self.args)

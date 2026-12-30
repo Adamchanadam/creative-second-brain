@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
 ENTRIES = (
     "brain-url", "brain-text", "brain-image", "brain-infographic", "brain-think", "brain-ask", "brain-grow", "brain-create",
-    "brain-tidy", "brain-guide", "brain-nebula", "brain-check", "brain-resume", "brain-fix", "brain-research", "brain-update",
+    "brain-tidy", "brain-home", "brain-nebula", "brain-check", "brain-resume", "brain-fix", "brain-research", "brain-update",
 )
 
 # Normal single-source intake and one-shot infographic entries are single-pass: they must not open a task progress card.
@@ -154,7 +154,7 @@ def main() -> int:
     refreshed = json.loads(run(str(brain), "guide", cwd=workspace))
     assert refreshed["status"] == "home_refreshed"
     home = (workspace / "index.html").read_text(encoding="utf-8")
-    guide_skill = (workspace / ".agents" / "skills" / "brain-guide" / "SKILL.md").read_text(encoding="utf-8")
+    guide_skill = (workspace / ".agents" / "skills" / "brain-home" / "SKILL.md").read_text(encoding="utf-8")
     assert f"目前使用：創造型第二大腦 v{version}" in home and "介面 v1.0.0" not in home
     nebula_skill = (workspace / ".agents" / "skills" / "brain-nebula" / "SKILL.md").read_text(encoding="utf-8")
     assert "若使用者只問目前版本" in guide_skill and "不要啟動服務或改檔" in guide_skill

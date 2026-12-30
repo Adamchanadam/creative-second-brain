@@ -1170,7 +1170,7 @@ def imagegen_action_envelope_command(root: Path, args: argparse.Namespace) -> in
             "imagegen_wait_seconds": "actual gpt-image-2/network wait only; non-negative",
             "imagegen_wait_evidence": "required when wait is greater than zero",
         },
-        "background_worker_instruction": "Use a configured gpt-image-2 provider adapter with each locked prompt. Do not use HTML/SVG/CSS, placeholders, fixtures, old PNGs, or a local renderer. Save each actual gpt-image-2 result to expected_asset, then write the response JSON and run imagegen-complete.",
+        "background_worker_instruction": "Use only the image generation built into the signed-in Codex with each locked prompt; never an API key, SDK or custom image worker. Do not use HTML/SVG/CSS, placeholders, fixtures, old PNGs, or a local renderer. Save each actual gpt-image-2 result to expected_asset, then write the response JSON and run imagegen-complete.",
     }
     write_json_atomically(action_path, envelope)
     result = {

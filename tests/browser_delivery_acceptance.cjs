@@ -16,7 +16,7 @@ const DAILY_PROMPTS = {
   create: '$brain-create [想做的成品]',
   research: '$brain-research 查看目前研究主題',
   tidy: '$brain-tidy',
-  guide: '$brain-guide',
+  guide: '$brain-home',
   nebula: '$brain-nebula',
   check: '$brain-check [來源或工作編號]',
   resume: '$brain-resume [來源或工作編號]',
@@ -129,7 +129,7 @@ async function main() {
       const card = field.locator('xpath=ancestor::details[1]');
       await card.evaluate(node => { node.open = true; });
       await field.scrollIntoViewIfNeeded();
-      if (await field.inputValue() !== expected) throw new Error(`daily prompt mismatch: ${key}`);
+      if (await field.inputValue() !== expected.replace(/^\$/, '/')) throw new Error(`daily prompt mismatch: ${key}`);
       const box = await field.boundingBox();
       if (!box || box.width <= 0 || box.height < 72 || box.height > 100) throw new Error(`daily prompt has an unusable visual size: ${key}`);
       await page.locator(`#daily-${key} + button.copy`).click();
@@ -138,7 +138,7 @@ async function main() {
     if (!prompt.includes(`完整技能套件位置：http://127.0.0.1:${port}/${packagePrefix}`)) throw new Error('prompt does not locate its complete package');
     await page.locator('#install-command + button.copy').click();
     const copied = await page.evaluate(() => window.__copiedPrompts.slice());
-    const expectedCopies = [...Object.values(DAILY_PROMPTS), prompt];
+    const expectedCopies = [...Object.values(DAILY_PROMPTS).map(value => value.replace(/^\$/, '/')), prompt];
     if (copied.length !== expectedCopies.length || copied.some((value, index) => value !== expectedCopies[index])) {
       throw new Error('every visible copy control must send its own complete prompt');
     }

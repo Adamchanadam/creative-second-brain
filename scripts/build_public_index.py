@@ -80,7 +80,7 @@ def build(release: Path, output: Path, *, replace_existing: bool = False) -> dic
         guide = guide.replace(old, new)
     if (f'data-package-root="{prefix}{PACKAGE}/"' not in guide
             or f'href="{prefix}{archive}"' not in guide
-            or 'C:\\Users\\adam' in guide or '學習型知識庫系統_OPS' in guide):
+            or re.search(r"[A-Za-z]:[\\/]+Users[\\/]+(?!<)", guide)):
         raise ValueError("PUBLIC root guide is not portable")
     guide_bytes = guide.encode("utf-8")
 

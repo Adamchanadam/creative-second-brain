@@ -67,6 +67,9 @@ def plan(workspace: Path, requested: list[str] | None = None, held_lock_owner=No
         raise mg.ManagerError("shared entry source version predates installed product version")
     if any(mg.private(path, mg.prefixes(str(cfg["vault"]))) for path in paths):
         raise mg.ManagerError("shared surface overlaps a private scope")
+    def skills(names): return {path for path in names if path.startswith(".agents/skills/") and path.endswith("/SKILL.md")}
+    if skills(cfg["managed_files"]) != skills(paths):
+        raise mg.ManagerError("the command names differ from this package; use the full update, which also removes the retired ones")
     current_surface = cfg.get("shared_surface")
     prior_surface: dict[str, str] = {}
     if current_surface is not None:

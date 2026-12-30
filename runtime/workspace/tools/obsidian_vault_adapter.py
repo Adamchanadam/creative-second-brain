@@ -10,6 +10,7 @@ import argparse
 import hashlib
 import json
 import os
+from functools import lru_cache
 import re
 import shutil
 import sys
@@ -185,43 +186,6 @@ CONCEPT_TITLE_BAD_ENDINGS = (
 CONCEPT_TITLE_WHOLE_WORD_ENDINGS = ("自由", "理由", "路由", "緣由", "事由", "參與", "認可", "許可", "即時", "實時", "及時", "工時", "準時", "集中", "命中")
 CONCEPT_TITLE_CONNECTIVES = {"因為", "如果", "但是", "所以", "而且", "或者", "雖然", "以及", "不過", "例如", "其實", "同時"}
 CONCEPT_TITLE_BAD_ENGLISH_ENDINGS = ("provide", "plan", "clean work")
-CONCEPT_TITLE_EXACT_OVERRIDES = {
-    "Agent 適合承擔問題已大致定義的 clean work；涉及真正問題、反對、限制、風險和取捨的 messy work，仍需要人創造 context 並承擔問責": "Agent clean work 與 messy work 邊界",
-    "AI 應先用來放大團隊野心，而不是把縮編當成第一反應": "AI 放大團隊野心",
-    "AI 採用成效不應只用使用量衡量": "AI 採用成效衡量",
-    "AI agent 的核心轉折不是回答更像人，而是能跨工具、跨環境把任務端到端完成": "Agent 由對話回答轉向端到端執行",
-    "agent 起步時需要更清楚的委派與驗證，所以短查詢未必值得；多步工作較能受惠於較低每步執行成本": "多步任務更能攤薄 agent 委派成本",
-    "評估 agent 不應只看使用量，而要看它有沒有增加自主執行、降低不滿、節省時間成本，並擴張可完成的工作範圍": "AI 採用成效衡量",
-    "agent 把人從逐步執行每個動作，推向定義目標、監督輸出、驗證結果與延伸任務": "人的角色由操作者轉向監督者",
-    "agent 不只令原有工作更快，也讓使用者跨職業邊界、跨知識領域，嘗試更高認知與更複合的工作": "Agent 擴張可完成工作的範圍",
-    "這篇研究的數字可作 agent 採用判斷材料，但必須保留早期採用、單一產品生態、估算方法和 LLM 分類誤差等限制": "Agent 採用證據需要外推限制",
-    "Artifact 不是 application；沒有後端、不能保存表單、不能多路由": "Artifact 適用邊界",
-    "CLAUDE.md 宜輕量，細節可放入 Skills 或可按需載入的參考檔": "Claude 指令檔輕量化",
-    "MCP 是把 AI 應用連接到外部系統的開放標準": "MCP 外部系統連接",
-    "Prompt 只是 Claude context 的一部分；系統提示、Skills、CLAUDE.md、memory 與工具結果都會影響輸出": "Claude context 組成",
-    "Properties 適合短小、原子、可供人與機器閱讀的資料，不支援 Markdown 渲染": "Properties Markdown 限制",
-    "Skill 變更不應只靠人工觀感；至少要改善既有結果或加入能捕捉新失敗的測試覆蓋": "Skill 變更驗收",
-    "Sonnet 5 預設 adaptive thinking；manual extended thinking 已移除": "Sonnet 5 adaptive thinking",
-    "一項 29 人廣泛性焦慮症大學生研究中，平均 91.4% 的可驗證擔憂沒有成真；不可外推為所有人的普遍比例": "可驗證擔憂未成真率",
-    "品味可由記錄、整理、回饋、再使用轉化為外部持久化個人資產": "品味持久化資產",
-    "外部研究支持巨石陣不是孤立物件，而是處於大型考古景觀之中": "巨石陣考古景觀",
-    "學習成效的核心動作不是把資料塞入腦袋，而是在看不見答案時把知識提取出來": "學習成效靠提取練習",
-    "寫 poster prompt 時，明確指定 style、mood、color palette、layout，再用 variations 與 refinement 迭代，比一次寫出複雜長 prompt 更可靠": "poster prompt 規格與迭代",
-    "對這類 AI 考古敘事，入庫時應把來源主張、研究背景與推論跳躍拆開保存": "AI 考古敘事入庫拆分",
-    "工作面應按任務重量選擇：快速問答用 Chat，多來源與大型交付用 Work，程式碼和開發工具用 Codex": "工作面任務重量選擇",
-    "工具擴展的重點不是連接越多工具越好，而是能選擇工具、讀懂回傳結果並處理工具失敗": "工具擴展與失敗處理",
-    "平台應收斂到一至兩個核心主軸,避免百花齊放造成管理混亂": "平台核心主軸收斂",
-    "念頭是大腦對事件的解讀，不應在未核實前直接當成事實": "念頭不是事實",
-    "提示是反覆合作：先看首次結果，再用後續訊息補來源、修方向或調細節，不必每次重啟": "提示反覆合作",
-    "提示詞反覆失敗可源於未明說或未察覺的條件，而不只是不會措辭": "提示詞失敗的隱含條件",
-    "新發布需要權限確認；同一 artifact 更新會沿用 URL，且每次發布形成版本": "Artifact 發布版本邊界",
-    "是否可發布 artifact 受 plan、登入、provider、組織政策、surface 版本與停用設定共同限制": "Artifact 發布限制",
-    "管理者應用工作原型找缺口，而不是急著取消既有職稱": "管理者用原型找缺口",
-    "邊界應保護不可改動、不可猜測或不可未經核准執行的事項，而非微管理全部步驟": "邊界保護範圍",
-    "部分高價值知識不是等待搜尋的既有資料，而是在組織互動、衝突、解釋與決策中才形成": "高價值知識形成",
-    "開發時應先找最簡單方案,只有在有需要時才增加複雜度": "開發複雜度控制",
-    "隔日重看並刪掉不會改變行動的句子，可區分真正吸收與暫存": "隔日重看刪除暫存句子",
-}
 REQUIRED_PNG_GENERATION_METHOD = "gpt-image-2 直接生成 PNG（經合規背景 worker）"
 PROVIDED_PNG_RETENTION_METHOD = "使用者提供 PNG 原圖保留"
 PNG_GENERATION_ALLOWED_MARKERS = ("gpt-image-2", "直接生成", "png")
@@ -1872,7 +1836,7 @@ def prepare_source_markdown(text: str, source_id: str) -> str:
         text,
     )
     text = remove_source_internal_lines(text)
-    prepared = remove_for_adam_section(text)
+    prepared = remove_personal_section(text)
     return prepared.replace(canonical_placeholder, canonical_section) if canonical_section else prepared
 
 
@@ -1887,7 +1851,7 @@ def extract_application_markdown(text: str) -> str:
     return block.replace(block.splitlines()[0], "## 個人應用摘要", 1).strip()
 
 
-def remove_for_adam_section(text: str) -> str:
+def remove_personal_section(text: str) -> str:
     bounds = personal_layer_bounds(text)
     if bounds is None:
         return text
@@ -1929,7 +1893,7 @@ def remove_internal_action_rows(text: str) -> str:
     return "\n".join(lines)
 
 
-def remove_adam_application_rows(text: str) -> str:
+def remove_application_rows(text: str) -> str:
     lines = []
     for line in text.splitlines():
         if line.startswith("|") and ("使用者 應用層" in line or "使用者 應用" in line or "For 使用者" in line):
@@ -4782,15 +4746,17 @@ def vault_relative(path: Path | None) -> str:
     return path.as_posix()
 
 
-def concept_title_from_knowledge_point(text: str) -> str:
+def cleaned_knowledge_point(text: str) -> str:
     cleaned = re.sub(r"\s+", " ", text).strip(" 。.；;")
     for phrase in CONCEPT_REVIEW_PHRASES:
         cleaned = cleaned.replace(phrase, "")
-    cleaned = cleaned.strip(" ，,。.;；")
+    return cleaned.strip(" ，,。.;；")
+
+
+def concept_title_from_knowledge_point(text: str) -> str:
+    cleaned = cleaned_knowledge_point(text)
     if not cleaned:
         return "未命名概念"
-    if cleaned in CONCEPT_TITLE_EXACT_OVERRIDES:
-        return CONCEPT_TITLE_EXACT_OVERRIDES[cleaned]
     contrast_title = concept_contrast_title(cleaned)
     if contrast_title:
         return contrast_title
@@ -4866,12 +4832,40 @@ def safe_note_stem(value: str) -> str:
     return (cleaned or "未命名概念")[:80].strip()
 
 
+@lru_cache(maxsize=4)
+def recorded_concept_names(folder: Path, _state: tuple) -> dict[str, str]:
+    """Statement -> file name, as the vault's own generated concept notes record it under 定義來源."""
+    names: dict[str, str] = {}
+    for path in sorted(folder.glob("*.md")):
+        try:
+            if not is_generated_concept_note(path) or not concept_is_active(frontmatter_fields(path)):
+                continue
+            lines = existing_definition_lines(path)
+        except (OSError, UnicodeError):
+            continue  # one unreadable note must not stop the others
+        for line in lines:
+            names.setdefault(cleaned_knowledge_point(line), path.name)
+    return names
+
+
+def recorded_concept_note_path(vault: Path, knowledge_point: str) -> Path | None:
+    folder = vault / "concepts"
+    if not folder.is_dir():
+        return None
+    state = tuple(sorted((item.name, item.stat().st_mtime_ns, item.stat().st_size) for item in os.scandir(folder)))
+    name = recorded_concept_names(folder, state).get(cleaned_knowledge_point(knowledge_point))
+    return folder / name if name else None
+
+
 def concept_note_path(vault: Path, knowledge_point: str) -> Path:
     title = concept_title_from_knowledge_point(knowledge_point)
     target = vault / "concepts" / f"{safe_note_stem(title)}.md"
     if not target.resolve().is_relative_to(vault.resolve()):
         raise AdapterStop("blocked", "resolved concept target escapes the selected Vault")
-    return target
+    if target.exists():
+        return target
+    # A note may carry a better name than the one derived here: the vault decides, never a list in the program.
+    return recorded_concept_note_path(vault, knowledge_point) or target
 
 
 def application_link_for_source(vault: Path, source_id: str) -> str:
@@ -7320,7 +7314,7 @@ def verify_plan(plan: dict[str, object], *, source_local: bool = False) -> dict[
         ),
         "infographic_duplicate_content_clear": data.asset_mode in {ASSET_MODE_CASE, ASSET_MODE_KNOWLEDGE} or not infographic_duplicate_issues_from_blocks(extract_infographic_blocks(text)),
         "learning_check_complete": not learning_check_gaps(text),
-        "source_note_has_no_adam_application_section": not has_personal_layer(
+        "source_note_has_no_application_section": not has_personal_layer(
             source_note_without_canonical_section(text)
         ),
         "source_note_has_no_personal_properties": not any(
@@ -7715,7 +7709,7 @@ def source_note_content_issues(vault: Path, rows: list[dict[str, str]]) -> list[
         if any(marker in source_note_without_canonical_section(text) for marker in SOURCE_INTERNAL_RESIDUE):
             issues.append({"path": vault_relative(path), "issue": "source_internal_residue"})
         if has_personal_layer(text):
-            issues.append({"path": vault_relative(path), "issue": "adam_application_residue"})
+            issues.append({"path": vault_relative(path), "issue": "personal_application_residue"})
     return issues
 
 

@@ -185,30 +185,40 @@ def vault_words(source: Path, vault: Path) -> set[str]:
         for key in ("title", "source_title", "knowledge_point", "source_url", "canonical_url", "author"):
             value = row.get(key)
             values = value if isinstance(value, list) else [value]
-            words.update(item.strip() for item in values if isinstance(item, str) and item.strip())
+            words.update(item.strip().rstrip("。.；;") for item in values if isinstance(item, str) and item.strip())
     words = {w for w in words if len(w) >= 5 and not re.fullmatch(r"https?://[^/]+/?", w)}
     if len(words) < 100:
         raise ValueError(f"vault contains only {len(words)} usable words; scan proves nothing")
     return words
 
 
+def readable(path: Path) -> tuple[str, str]:
+    """The whole text for words, and the text for patterns: of a binary file only its readable runs, because compressed bytes spell short names by chance."""
+    data = path.read_bytes()
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        data = data.decode("utf-16", "ignore").encode("utf-8")
+    text = data.decode("utf-8", "ignore")
+    return text, "\n".join(run.decode("ascii") for run in re.findall(rb"[\x20-\x7e]{8,}", data)) if b"\0" in data else text
+
+
 def scan(source: Path, root: Path, config: dict) -> None:
+    """Private content (words, vault, private_patterns) has no exception per file: only "allowed": {"*": ...} applies to it."""
     words = set(config.get("words", []))
     if config.get("vault"):
         words.update(vault_words(source, Path(config["vault"])))
+    private = [re.compile(p, re.IGNORECASE) for p in config.get("private_patterns", [])]
     patterns = [re.compile(p, re.IGNORECASE) for p in config.get("patterns", [])]
     allowed = config.get("allowed", {})
     hits = []
     for relative, path in sorted(files(root).items()):
-        data = path.read_bytes().decode("utf-8", "ignore")
-        for phrase in allowed.get("*", []) + allowed.get(relative, []):
+        text, data = readable(path)
+        for phrase in allowed.get("*", []):
+            text, data = text.replace(phrase, ""), data.replace(phrase, "")
+        hits += [(relative, pattern.pattern) for pattern in private if pattern.search(data)]
+        hits += [(relative, word) for word in sorted(words) if word and word in text]
+        for phrase in allowed.get(relative, []):
             data = data.replace(phrase, "")
-        for pattern in patterns:
-            if pattern.search(data):
-                hits.append((relative, pattern.pattern))
-        for word in words:
-            if word and word in data:
-                hits.append((relative, word))
+        hits += [(relative, pattern.pattern) for pattern in patterns if pattern.search(data)]
     if hits:
         raise ValueError("private terms found: " + json.dumps(hits, ensure_ascii=False))
 
@@ -247,6 +257,20 @@ def execute(name: str, command: list[str], work: Path, logs: Path, extra: dict) 
     return name, status, time.monotonic() - start
 
 
+def use_ready_python(config: dict) -> int | None:
+    """Stops before any test when this Python lacks the locked packages; hands over to the local file's "python" when it names another one."""
+    from check_environment import check as environment
+    handed_over = os.environ.pop("BRAIN_RELEASE_HANDED_OVER", None)  # not for the tests started from here
+    errors = environment()["errors"]
+    if not errors:
+        return None
+    wanted = config.get("python")
+    if wanted and not handed_over:  # once: a launcher never reports the path it was started by
+        return subprocess.run([wanted, "-B", *sys.argv], env={**os.environ, "BRAIN_RELEASE_HANDED_OVER": "1"}, stdout=sys.stdout, stderr=sys.stderr,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
+    raise ValueError(f"{sys.executable} cannot run the tests ({'; '.join(errors)}); set \"python\" in the local file to a virtual environment with runtime/workspace/requirements.txt installed")
+
+
 def check(source: Path, version: str, local: Path, output: Path) -> int:
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", version):
         raise ValueError("invalid version")
@@ -258,11 +282,11 @@ def check(source: Path, version: str, local: Path, output: Path) -> int:
     config = json.loads(local.read_text(encoding="utf-8"))
     if not isinstance(config, dict):
         raise ValueError("local file must contain an object")
-    for key in ("patterns", "words"):
+    for key in ("patterns", "private_patterns", "words"):
         value = config.get(key, [])
         if not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value):
             raise ValueError(f"local {key} must be a list of nonempty strings")
-    for pattern in config.get("patterns", []):
+    for pattern in config.get("patterns", []) + config.get("private_patterns", []):
         re.compile(pattern)
     allowed = config.get("allowed", {})
     if not isinstance(allowed, dict) or any(not isinstance(key, str) or not isinstance(value, list) or any(not isinstance(item, str) or not item for item in value) for key, value in allowed.items()):
@@ -273,6 +297,13 @@ def check(source: Path, version: str, local: Path, output: Path) -> int:
                 raise ValueError(f"local {key} must be a folder path")
             value = Path(config[key])
             config[key] = str((value if value.is_absolute() else local.parent / value).resolve())
+    if "python" in config:
+        if not isinstance(config["python"], str) or not (local.parent / config["python"]).is_file():
+            raise ValueError("local python must be the path of an existing interpreter")
+        config["python"] = os.path.abspath(local.parent / config["python"])  # not resolve(): it would leave the virtual environment
+    handed_over = use_ready_python(config)
+    if handed_over is not None:
+        return handed_over
     output = output.absolute()
     plain(output)
     output = output.resolve()
@@ -393,7 +424,7 @@ def check(source: Path, version: str, local: Path, output: Path) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__, epilog='Local JSON example: {"patterns": ["example-private-pattern"], "words": ["example-private-word"], "allowed": {"*": ["example phrase"]}, "vault": "example-vault", "previous_release": "previous-package", "oldest_release": "old-package", "node_modules": "node_modules"}')
+    parser = argparse.ArgumentParser(description=__doc__, epilog='Local JSON example: {"patterns": ["example-internal-pattern"], "private_patterns": ["example-private-pattern"], "words": ["example-private-word"], "allowed": {"*": ["example phrase"]}, "vault": "example-vault", "previous_release": "previous-package", "oldest_release": "old-package", "node_modules": "node_modules", "python": "venv/Scripts/python.exe"}')
     subs = parser.add_subparsers(dest="action", required=True)
     accept = subs.add_parser("check", help="check a candidate and build a local release only on success")
     for name in ("source", "version", "local", "output"):

@@ -1,6 +1,6 @@
 # 由 AI 完成首次安裝
 
-這是本包唯一的安裝執行指引。使用者入口為 `index.html` 的安裝 prompt；下列命令由代理執行，不交給新手。產品仍是 skill，沒有獨立 App 或常駐服務；需要閱讀時，`brain-guide` 與 `brain-nebula` 才會啟動或重用短暫、受限的本機 loopback 服務。本包完整提供 `brain-think`、`brain-url`、`brain-text`、`brain-image`、`brain-grow`、`brain-create`、`brain-tidy`、`brain-guide`、`brain-nebula`、`brain-check`、`brain-resume`、`brain-fix`、`brain-research`、`brain-update`；`brain-ask` 另設為只讀快答（查詢並引用知識庫，不保存、不入庫、不修訂）。
+這是本包唯一的安裝執行指引。使用者入口為 `index.html` 的安裝 prompt；下列命令由代理執行，不交給新手。產品仍是 skill，沒有獨立 App 或常駐服務；需要閱讀時，`brain-home` 與 `brain-nebula` 才會啟動或重用短暫、受限的本機 loopback 服務。本包完整提供 `brain-think`、`brain-url`、`brain-text`、`brain-image`、`brain-grow`、`brain-create`、`brain-tidy`、`brain-home`、`brain-nebula`、`brain-check`、`brain-resume`、`brain-fix`、`brain-research`、`brain-update`；`brain-ask` 另設為只讀快答（查詢並引用知識庫，不保存、不入庫、不修訂）。
 
 ## 1. 安裝前一次收齊
 
@@ -106,7 +106,7 @@ YouTube 只可用現有公開 VTT 字幕並以 `yt-dlp --skip-download` 取得�
 
 `.candidate-init.json` 表示未完成，保留並讀回現場；不能刪掉標記重跑。`brain.json` 記錄實際 runtime_python、相對 vault 和 display_name；新代理先依 workspace 的 AGENTS.md 接續。搬機或 Python 路徑失效時，核實新環境後使用其真實路徑，不依賴舊電腦。
 
-setup 建立完整 `brain-*` 技能入口。讓宿主開啟該 workspace，實際驗證技能清單辨識及明確調用；檔案存在不足以证明辨識。Codex CLI／IDE 可用 `/skills` 或教學頁列出的 `$brain-*` 入口；桌面按當前技能選擇器顯示，沒有出現時依官方指示刷新／重開。其他宿主未必支援 `$` 語法：必須在完成前說明，直接讀相應的 `brain-*` 技能後按其流程處理；自然語言替代句也必須包含技能名稱、操作和必要輸入，不能只留下「問題：」等半句。在驗收時仍須分清「直接讀技能檔執行」和「宿主已辨識」。
+setup 建立完整 `brain-*` 技能入口。讓宿主開啟該 workspace，實際驗證技能清單辨識及明確調用；檔案存在不足以证明辨識。Codex CLI／IDE 可用 `/skills` 或`$brain-*` 入口（教學頁寫 `/brain-*`，Codex 把開頭換成 `$`）；桌面按當前技能選擇器顯示，沒有出現時依官方指示刷新／重開。其他宿主未必支援 `$` 語法：必須在完成前說明，直接讀相應的 `brain-*` 技能後按其流程處理；自然語言替代句也必須包含技能名稱、操作和必要輸入，不能只留下「問題：」等半句。在驗收時仍須分清「直接讀技能檔執行」和「宿主已辨識」。
 
 ### 4.1 選用：其他專案的全域只讀查詢
 

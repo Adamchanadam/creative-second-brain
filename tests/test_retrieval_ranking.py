@@ -31,7 +31,7 @@ class RetrievalRankingTests(unittest.TestCase):
         self.assertEqual(selector.select_materials(query="the to", vault=self.vault)["candidate_count"], 0)
         self.assertEqual(selector.select_materials(query="AI", vault=self.vault)["candidate_count"], 0)
         self.assertEqual(selector.select_materials(query="become", vault=self.vault)["candidates"][0]["source_id"], "KS-INFLECT")
-        self.assertEqual(selector.selection_tokens("怎樣學習得更有效？"), ["學習", "有效"])
+        self.assertEqual(selector.selection_tokens("怎樣烘焙得更鬆軟？"), ["烘焙", "鬆軟"])
 
     def test_exact_title_ranks_first(self) -> None:
         self.write_source("KS-TITLE", "Exact Short Alpha Plan", "short evidence"); self.write_source("KS-OTHER", "general notes", "other")

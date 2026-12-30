@@ -20,12 +20,12 @@ ROOT = Path(__file__).resolve().parents[1]
 PYTHON = sys.executable
 COMMANDS = {
     "brain-url", "brain-text", "brain-image", "brain-think", "brain-ask", "brain-grow", "brain-create",
-    "brain-tidy", "brain-guide", "brain-nebula", "brain-check", "brain-resume", "brain-fix", "brain-research", "brain-update", "brain-infographic",
+    "brain-tidy", "brain-home", "brain-nebula", "brain-check", "brain-resume", "brain-fix", "brain-research", "brain-update", "brain-infographic",
 }
 PROMPTS = {
     "think": "$brain-think [問題]", "url": "$brain-url [網址]", "text": "$brain-text\n[貼上原文]",
     "image": "$brain-image [附上一張圖片]", "grow": "$brain-grow [來源]", "create": "$brain-create [想做的成品]",
-    "research": "$brain-research 查看目前研究主題", "tidy": "$brain-tidy", "guide": "$brain-guide", "nebula": "$brain-nebula",
+    "research": "$brain-research 查看目前研究主題", "tidy": "$brain-tidy", "guide": "$brain-home", "nebula": "$brain-nebula",
     "check": "$brain-check [來源或工作編號]", "resume": "$brain-resume [來源或工作編號]",
     "fix": "$brain-fix [來源或問題描述]", "update": "$brain-update",
     "infographic": "$brain-infographic <知識頁ID>",
@@ -60,8 +60,7 @@ def main() -> int:
     for file in package.rglob("*.py"):
         run("-c", "import ast, pathlib; ast.parse(pathlib.Path(r'''" + str(file) + "''').read_text(encoding='utf-8-sig'))", cwd=package)
     package_text = "\n".join(path.read_text(encoding="utf-8", errors="replace") for path in package.rglob("*") if path.is_file() and path.suffix in {".py", ".md", ".html", ".json"})
-    assert "學習型知識庫系統_OPS" not in package_text and "學習型知識庫系統_PUBLIC" not in package_text
-    assert "KS-VS-0025_how_openai_uses_codex" not in package_text and "跟 Adam 有何關係" not in package_text
+    assert not re.search(r"[A-Za-z]:[\\/]+Users[\\/]+(?!<)", package_text)
     for asset in ("reader_theme.css", "thinking_map.css", "thinking_map.js", "outcome_catalog_assets.js"):
         assert (package / "runtime" / "workspace" / "tools" / asset).is_file(), asset
     for browser_asset in ("case_reproduction_capture.js", "package.json", "package-lock.json"):
@@ -109,7 +108,7 @@ def main() -> int:
     assert "tools/brain_lookup.py" in alias_skill and "answer_rules" in alias_skill and "舊名相容" not in alias_skill
     assert "$brain-think <問題>" in alias_skill and "/brain-think <問題>" in alias_skill
     for key, expected in PROMPTS.items():
-        metadata = workspace / ".agents" / "skills" / ("brain-" + key) / "agents" / "openai.yaml"
+        metadata = workspace / ".agents" / "skills" / PROMPTS[key].split()[0].removeprefix("$") / "agents" / "openai.yaml"
         assert metadata.is_file() and json.dumps(expected, ensure_ascii=False) in metadata.read_text(encoding="utf-8"), key
 
     # The portable writer keeps formal idea types conservative, but gives every
@@ -264,7 +263,7 @@ def main() -> int:
     assert research["topics"] == []
     material = run(str(brain), "material", "--query", "創意", cwd=workspace, expected=1)
     assert "candidates: 0" in material
-    shutil.copyfile(ROOT / "fixtures" / "legacy-for-adam.md", workspace / "inputs" / "complete.md")
+    shutil.copyfile(ROOT / "fixtures" / "legacy-personal-section.md", workspace / "inputs" / "complete.md")
     order_text = run(str(brain), "text", "start", "--text-file", "inputs/complete.md", "--source-id", "KS-VS-9001", cwd=workspace)
     assert "D:\\" not in order_text and "C:\\" not in order_text
     order = json.loads(order_text)
@@ -274,9 +273,9 @@ def main() -> int:
     # product navigation.
     graph = run(str(brain), "graph", "--write", "--check", "--json", cwd=workspace)
     assert json.loads(graph)["status"] == "ready"
-    assert "KS-VS-0025" not in graph and "Adam" not in graph
+    assert "KS-VS-" not in graph and "Sample User" not in graph
     graph_files = "\n".join(path.read_text(encoding="utf-8", errors="replace") for path in (vault / "maps").rglob("*.md"))
-    assert "KS-VS-0025" not in graph_files and "Adam" not in graph_files
+    assert "KS-VS-" not in graph_files and "Sample User" not in graph_files
     assert "品味網入口" not in graph_files and "taste-intake" not in graph_files
 
     custom_graph = {"search": "path:my-custom-notes", "marker": "keep-user-choice"}

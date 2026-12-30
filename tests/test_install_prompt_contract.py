@@ -36,10 +36,10 @@ def main() -> None:
     assert canonical == ["guide", "url", "text", "image", "think", "create", "grow", "research", "resume", "check", "fix", "tidy", "nebula", "update", "infographic"]
     rendered = re.findall(r'<textarea id="daily-([^\"]+)"[^>]*>(.*?)</textarea>', guide, flags=re.DOTALL)
     assert [name for name, _ in rendered] == canonical
-    assert [html.unescape(value).strip() for _, value in rendered] == [registry[name]["host_prompt"] for name in canonical]
+    assert [html.unescape(value).strip() for _, value in rendered] == ["/" + registry[name]["host_prompt"].removeprefix("$") for name in canonical]
     for name in canonical:
-        assert f"$brain-{name}" in prompt
-    assert "教學頁列出的 `$brain-*` 入口" in first_use
+        assert registry[name]["host_prompt"].split()[0] in prompt
+    assert "教學頁寫 `/brain-*`，Codex 把開頭換成 `$`" in first_use and "教學頁寫 `/brain-*`，Codex 把開頭換成 `$`" in prompt
     assert entry_kind(registry["ask"]) == "read_only_query" and command_role(registry["ask"]) == "canonical" and "alias_for" not in registry["ask"]
     update_tool = delivery / "creative-second-brain" / "runtime" / "workspace" / "tools" / "brain_update.py"
     assert update_tool.is_file()

@@ -13,8 +13,11 @@ from workspace_home_renderer import render_result as render_portable_home
 
 def public_entries() -> list[dict[str, str]]:
     registry = json.loads((ROOT / "spec" / "command-registry.json").read_text(encoding="utf-8"))["commands"]
+    # The skill name comes from the inventory only: it need not be "brain-" plus the command key.
+    inventory = json.loads((ROOT / "spec" / "package-inventory.json").read_text(encoding="utf-8"))
+    named = {item["command"]: item["skill"] for item in inventory["daily_entry_contract"]["managed_entries"]}
     skills = {
-        name: f"brain-{name}"
+        name: named[name]
         for name, definition in registry.items()
         if isinstance(definition, dict)
         and isinstance(definition.get("menu_order"), int)

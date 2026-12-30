@@ -406,6 +406,47 @@ def remove_empty_dirs(path: Path, stop: Path) -> None:
         current = current.parent
 
 
+def marked_entries(home: Path) -> list[str]:
+    """Every brain entry under home that carries our marker, whatever its name."""
+    patterns = (".claude/skills/brain-*/SKILL.md", ".agents/skills/brain-*/SKILL.md", ".agents/skills/brain-*/agents/openai.yaml")
+    return [path.relative_to(home).as_posix() for pattern in patterns for path in home.glob(pattern) if has_marker(read_if_file(path))]
+
+
+def align(root: Path, home: Path | None = None) -> dict[str, Any]:
+    """Bring already-registered user-level entries in line with the workspaces' current command names.
+
+    Never registers anything, never touches a file without our marker, and writes nothing when any target leaves home.
+    """
+    home, root = (home or Path.home()).resolve(), Path(root).resolve()
+    if not (home / REGISTRY_REL).is_file():
+        return {"status": "skipped", "reason": "no registry"}
+    rows = [Path(str(row.get("root", ""))) for row in load_registry(home)["workspaces"]]
+    if not any(norm(str(form)) == norm(str(root)) for row in rows for form in (row, row.resolve())):
+        return {"status": "skipped", "reason": "workspace not registered"}
+    desired = {rel: text.encode("utf-8") for rel, text in build_entries(root, read_brain_json(root)).items()}
+    needed, complete = set(desired), True
+    for row in rows:
+        try:
+            needed.update(build_entries(row, read_brain_json(row)))
+        except (SystemExit, OSError, ValueError, KeyError, TypeError, AttributeError):
+            complete = False
+    orphans = [rel for rel in marked_entries(home) if complete and rel not in needed]
+    changes = [rel for rel, data in desired.items() if (now := read_if_file(home / rel)) != data and (now is None or has_marker(now))]
+    if not all(inside_home(home, home / rel) for rel in [*desired, *orphans, BACKUP_REL]):
+        return {"status": "skipped", "reason": "a target is outside the user home"}
+    if orphans or any((home / rel).is_file() for rel in changes):
+        backup = new_backup_dir(home)
+        for rel in [*orphans, *changes]:
+            if (home / rel).is_file():
+                write_bytes(backup / rel, (home / rel).read_bytes())
+    for rel in changes:
+        write_bytes(home / rel, desired[rel])
+    for rel in orphans:
+        (home / rel).unlink()  # a pre-install file of the same name stays in the backups
+        remove_empty_dirs((home / rel).parent, home)
+    return {"status": "aligned", "written": changes, "removed": orphans, "kept_not_ours": [rel for rel in desired if (now := read_if_file(home / rel)) is not None and not has_marker(now)]}
+
+
 def cmd_remove(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, Any]:
     home = args.home
     root = args.root
@@ -417,7 +458,7 @@ def cmd_remove(args: argparse.Namespace, config: dict[str, Any]) -> dict[str, An
 
     results = []
     restored_from = []
-    for rel in build_entries(root, config):
+    for rel in dict.fromkeys([*build_entries(root, config), *marked_entries(home)]):  # retired names too
         path = home / rel
         if not inside_home(home, path):
             results.append({"path": str(path), "relative": rel, "action": "refused_outside_home"})

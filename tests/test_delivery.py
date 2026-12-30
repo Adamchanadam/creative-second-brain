@@ -17,7 +17,7 @@ SOURCE_ROOT = Path(__file__).resolve().parents[1]
 PROMPTS = {
     "think": "$brain-think [問題]", "url": "$brain-url [網址]", "text": "$brain-text\n[貼上原文]",
     "image": "$brain-image [附上一張圖片]", "grow": "$brain-grow [來源]", "create": "$brain-create [想做的成品]",
-    "research": "$brain-research 查看目前研究主題", "tidy": "$brain-tidy", "guide": "$brain-guide", "nebula": "$brain-nebula",
+    "research": "$brain-research 查看目前研究主題", "tidy": "$brain-tidy", "guide": "$brain-home", "nebula": "$brain-nebula",
     "check": "$brain-check [來源或工作編號]", "resume": "$brain-resume [來源或工作編號]",
     "fix": "$brain-fix [來源或問題描述]", "update": "$brain-update",
     "infographic": "$brain-infographic <知識頁ID>",
@@ -32,12 +32,12 @@ def run(*items: str, cwd: Path, expected: int = 0) -> str:
     return result.stdout
 
 
-def assert_prompts(soup: BeautifulSoup, prefix: str) -> None:
+def assert_prompts(soup: BeautifulSoup, prefix: str, sign: str = "$") -> None:
     fields = soup.select(f'textarea[id^="{prefix}"]')
     assert len(fields) == len(PROMPTS)
     for key, expected in PROMPTS.items():
         field = soup.select_one("#" + prefix + key)
-        assert field is not None and field.get_text() == expected, key
+        assert field is not None and field.get_text() == sign + expected.removeprefix("$"), key
 
 
 def assert_local_resources(soup: BeautifulSoup, html: str, root: Path) -> None:
@@ -85,7 +85,7 @@ def main() -> int:
     run(str(package / "scripts" / "verify_package.py"), "--package", str(package), cwd=work)
     install_prompt = (package / "install-prompt.txt").read_text(encoding="utf-8")
     for key in PROMPTS:
-        assert "$brain-" + key in install_prompt, key
+        assert PROMPTS[key].split()[0] in install_prompt, key
     for required_instruction in ("一次問齊", "Python", "Obsidian", "命令列", "完整技能入口", "不發布", "Node", "Playwright", "case_reproduction_capture.js"):
         assert required_instruction in install_prompt, required_instruction
     for browser_asset in ("case_reproduction_capture.js", "package.json", "package-lock.json"):
@@ -98,8 +98,8 @@ def main() -> int:
     guide_text = guide.get_text(" ", strip=True)
     package_guide = BeautifulSoup((package / "index.html").read_text(encoding="utf-8"), "html.parser")
     package_guide_text = package_guide.get_text(" ", strip=True)
-    assert_prompts(guide, "daily-")
-    assert_prompts(package_guide, "daily-")
+    assert_prompts(guide, "daily-", "/")
+    assert_prompts(package_guide, "daily-", "/")
     assert guide.select_one('#obsidian-cli-example[src="creative-second-brain/assets/setup/obsidian-cli-1.13.7-zh-tw.png"]')
     assert package_guide.select_one('#obsidian-cli-example[src="assets/setup/obsidian-cli-1.13.7-zh-tw.png"]')
     for page, logo_path in ((guide, "creative-second-brain/runtime/workspace/assets/brand/creative-second-brain-nebula-logo-v4.png"),
@@ -141,7 +141,7 @@ def main() -> int:
     assert public_guide.select_one(f'#obsidian-cli-example[src="releases/{version}/creative-second-brain/assets/setup/obsidian-cli-1.13.7-zh-tw.png"]')
     assert_local_resources(public_guide, public_index.read_text(encoding="utf-8"), public_root)
     public_text = public_guide.get_text(" ", strip=True)
-    assert "候選" not in public_text and "C:\\Users\\adam" not in public_text
+    assert "候選" not in public_text and not re.search(r"[A-Za-z]:[\\/]+Users[\\/]+(?!<)", public_text)
 
     # Rebuilding the same verified release is a byte-for-byte no-op.  A
     # different page claiming the same release, or an older source attempting
@@ -250,11 +250,11 @@ def main() -> int:
     assert refresh["status"] == "home_refreshed" and refresh["writes"] == int(home_before != home_after)
     workspace_home = BeautifulSoup((workspace / "index.html").read_text(encoding="utf-8"), "html.parser")
     assert_prompts(workspace_home, "public-command-")
-    guide_skill = (workspace / ".agents" / "skills" / "brain-guide" / "SKILL.md").read_text(encoding="utf-8")
+    guide_skill = (workspace / ".agents" / "skills" / "brain-home" / "SKILL.md").read_text(encoding="utf-8")
     research_skill = (workspace / ".agents" / "skills" / "brain-research" / "SKILL.md").read_text(encoding="utf-8")
     assert "tools/brain.py guide" in guide_skill and "<installed-skill>" not in guide_skill and "docs/研究主題操作.md" in research_skill
     for key, expected in PROMPTS.items():
-        skill = workspace / ".agents" / "skills" / ("brain-" + key) / "agents" / "openai.yaml"
+        skill = workspace / ".agents" / "skills" / PROMPTS[key].split()[0].removeprefix("$") / "agents" / "openai.yaml"
         assert skill.is_file() and json.dumps(expected, ensure_ascii=False) in skill.read_text(encoding="utf-8"), key
     (workspace / "inputs" / "source.md").write_text("# Complete source\n\nPortable verification text.", encoding="utf-8")
     order = run(str(brain), "text", "start", "--text-file", "inputs/source.md", "--source-id", "DELIVERY-1", cwd=workspace)
@@ -262,7 +262,7 @@ def main() -> int:
     assert json.loads(order)["source_id"] == "DELIVERY-1"
     graph = run(str(brain), "graph", "--write", "--check", "--json", cwd=workspace)
     assert json.loads(graph)["status"] == "ready"
-    assert "Adam" not in graph and "KS-VS-" not in graph
+    assert "KS-VS-" not in graph
     map_text = "\n".join(path.read_text(encoding="utf-8", errors="replace") for path in (workspace / "My Notes" / "maps").rglob("*.md"))
     assert "品味網入口" not in map_text and "taste-intake" not in map_text
 

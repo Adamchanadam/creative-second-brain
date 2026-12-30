@@ -23,7 +23,7 @@ PROFILES = json.loads((ROOT / "profiles" / "profiles.json").read_text(encoding="
 INVENTORY = json.loads((ROOT / "spec" / "package-inventory.json").read_text(encoding="utf-8"))
 
 _EXPECTED_MANAGED_ENTRIES = frozenset({
-    ("guide", "brain-guide"), ("url", "brain-url"), ("text", "brain-text"), ("image", "brain-image"),
+    ("guide", "brain-home"), ("url", "brain-url"), ("text", "brain-text"), ("image", "brain-image"),
     ("think", "brain-think"), ("ask", "brain-ask"), ("create", "brain-create"), ("grow", "brain-grow"),
     ("research", "brain-research"), ("resume", "brain-resume"), ("check", "brain-check"), ("fix", "brain-fix"),
     ("infographic", "brain-infographic"),
@@ -262,7 +262,7 @@ def skill_entry_payloads(profile: str) -> dict[str, bytes]:
                 or not isinstance(menu_group, str) or not menu_group.strip()
                 or not isinstance(menu_label, str) or not menu_label.strip()):
             raise ValueError(f"daily entry menu metadata is invalid: {key}")
-        display_title = f"{menu_order:02d} {menu_group}｜/{name}｜{menu_label}"
+        display_title = f"{menu_order:02d} {menu_group}｜${name}｜{menu_label}"
         metadata = path.parent / "agents" / "openai.yaml"
         payloads[metadata.as_posix()] = (
             "interface:\n"

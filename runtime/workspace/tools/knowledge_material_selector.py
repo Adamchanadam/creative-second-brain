@@ -880,7 +880,7 @@ def selection_query(
             multipliers[token] = max(multipliers.get(token, 0.0), multiplier)
         if tokens:
             # A source title can itself be a one- or two-word name (for
-            # example, "Agents").  The complete query is still an exact
+            # example, "Baking").  The complete query is still an exact
             # phrase and must not be diluted by its inflected common term.
             phrases.append((tuple(tokens), multiplier))
             exact_title_phrases.append((tuple(tokens), multiplier))
@@ -903,7 +903,7 @@ def selection_tokens(text: str) -> list[str]:
         # Split only complete question/function phrases before deriving
         # n-grams.  Never split at individual function characters: 得／更 in
         # 獲得、更新、更換 are part of content words, while 得更 is a complete
-        # question boundary in 「怎樣學習得更有效？」.
+        # question boundary in 「怎樣烘焙得更鬆軟？」.
         for segment in filter(None, CHINESE_STOPWORD_PATTERN.split(chunk)):
             candidates = [segment] if len(segment) <= 2 else [segment[index : index + 2] for index in range(len(segment) - 1)]
             terms.extend(item for item in candidates if item not in CHINESE_STOPWORDS)

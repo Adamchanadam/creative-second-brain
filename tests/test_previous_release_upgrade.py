@@ -135,6 +135,14 @@ def assert_shared_entries_work_with_old_tools(work: Path, legacy: Path, package:
     work.mkdir()
     workspace = setup_previous(work, legacy)
     sync = str(package / "scripts" / "sync_shared_surface.py")
+    names = [{item["skill"] for item in json.loads((root / "spec" / "package-inventory.json").read_text(encoding="utf-8"))["daily_entry_contract"]["managed_entries"]} for root in (legacy, package)]
+    if names[0] != names[1]:  # a renamed command needs the full update: this must stop before it writes anything
+        before = {path: path.read_bytes() for path in workspace.rglob("*") if path.is_file()}
+        refused = subprocess.run([sys.executable, "-B", sync, "plan", "--workspace", str(workspace)], cwd=work, capture_output=True, text=True, encoding="utf-8",
+                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        assert json.loads(refused.stdout)["status"] == "blocked" and "full update" in refused.stdout, refused.stdout + refused.stderr
+        assert before == {path: path.read_bytes() for path in workspace.rglob("*") if path.is_file()}
+        return
     planned = run([sync, "plan", "--workspace", str(workspace)], cwd=work)
     run([sync, "apply", "--workspace", str(workspace), "--plan-hash", planned["plan_hash"]], cwd=work)
     brain = str(workspace / "tools" / "brain.py")

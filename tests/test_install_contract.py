@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import os
 import shutil
 import stat
@@ -60,7 +61,7 @@ def main() -> None:
     for path in extracted.rglob("*"):
         if path.is_file() and path.suffix.lower() in {".json", ".md", ".txt", ".py", ".js", ".html", ".yaml"}:
             content = path.read_text(encoding="utf-8", errors="replace")
-            assert "C:/Users/adam" not in content and "C:\\Users\\adam" not in content, path
+            assert not re.search(r"[A-Za-z]:[\\/]+Users[\\/]+(?!<)", content), path
     unsafe_zip = work / "unsafe-path.zip"
     shutil.copyfile(archive, unsafe_zip)
     with zipfile.ZipFile(unsafe_zip, "a") as bundle:
@@ -149,7 +150,7 @@ def main() -> None:
     assert initialized["status"] == "initialized"
     canonical = ["guide", "url", "text", "image", "think", "create", "grow", "research", "resume", "check", "fix", "tidy", "nebula", "update", "infographic"]
     for name in canonical:
-        assert (workspace / ".agents" / "skills" / ("brain-" + name) / "agents" / "openai.yaml").is_file(), name
+        assert (workspace / ".agents" / "skills" / ("brain-home" if name == "guide" else "brain-" + name) / "agents" / "openai.yaml").is_file(), name
     assert (workspace / ".agents" / "skills" / "brain-ask" / "agents" / "openai.yaml").is_file()
     brain = workspace / "tools" / "brain.py"
     routes_env = {"CREATIVE_SECOND_BRAIN_READER_IDLE_SECONDS": "15"}

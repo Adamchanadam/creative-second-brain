@@ -920,7 +920,7 @@ def begin(workspace,p,transaction_id):
     if not isinstance(runtime_hashes,dict): raise ManagerError("plan lacks candidate runtime inventory")
     acts=[{"path":x["path"],"action":x["action"],"prior_sha256":x["actual_sha256"],"expected_sha256":x["expected_sha256"],"prior_exists":x["actual_sha256"] is not None,"file_role":x["file_role"]} for x in sorted(p["actions"],key=lambda x:{"add":0,"remove":2}.get(x["action"],1))]   # new files first, removals last: a killed update still leaves an updater whose modules all exist
     i={"schema":TX_SCHEMA,"transaction_id":tx.name,"mode":p["mode"],"workspace":p["workspace_identity"],"plan_hash":p["plan_hash"],"package_binding":p["package_binding"],"candidate_runtime_hashes":dict(sorted(runtime_hashes.items())),"vault":p["vault"],"adoption_resolution":p.get("adoption_resolution"),"update_resolution":p.get("update_resolution"),"actions":acts}; ih=write_new(fresh/"intent.json",i); states={x["path"]:"pending" for x in acts}; write_new(fresh/"checkpoints"/"000001.json",{"schema":CP_SCHEMA,"transaction_id":tx.name,"intent_sha256":ih,"sequence":1,"previous_checkpoint_sha256":"","state":"intent","actions":states}); rename_new(fresh,tx); return tx,i,ih,states
-def apply(p,expected,proof_path=None,interrupt="",adoption_resolution_path=None,update_resolution_path=None):
+def _apply(p,expected,proof_path=None,interrupt="",adoption_resolution_path=None,update_resolution_path=None):
     if p.get("status")!="planned" or p.get("plan_hash")!=expected: raise ManagerError("blocked or changed plan cannot apply")
     workspace=Path(p["workspace"]).absolute(); fresh=plan(p["mode"],workspace,p["vault"],p["display_name"],proof_path,adoption_resolution_path=adoption_resolution_path,update_resolution_path=update_resolution_path)
     if fresh.get("status")!="planned" or fresh.get("plan_hash")!=expected: raise ManagerError("package, tree, configuration or writer facts changed")
@@ -975,7 +975,7 @@ def apply(p,expected,proof_path=None,interrupt="",adoption_resolution_path=None,
         raise
       finally:
         if release: release_manager_lock(workspace,transaction_id)
-def rollback(workspace,tid,interrupt=""):
+def _rollback(workspace,tid,interrupt=""):
     workspace=workspace.absolute(); tx=ctl(workspace)/"transactions"/tid
     if not tx.is_dir(): raise ManagerError("transaction not found")
     existing_owner=manager_lock_owner(workspace)
@@ -1024,6 +1024,21 @@ def rollback(workspace,tid,interrupt=""):
         raise
       finally:
         if release: release_manager_lock(workspace,tid)
+def align_global(workspace):
+    """After files changed, keep the user-level commands in step.  A failure here never fails the update."""
+    try:
+        import importlib.util
+        spec=importlib.util.spec_from_file_location("brain_candidate_global_entry",PACKAGE/"runtime"/"workspace"/"tools"/"global_entry.py")
+        module=importlib.util.module_from_spec(spec); spec.loader.exec_module(module)
+        result=module.align(Path(workspace))
+    except (Exception,SystemExit) as error: result={"status":"failed","reason":str(error)[:300]}
+    if result.get("kept_not_ours") or result["status"]=="failed" or (result["status"]=="skipped" and result.get("reason") not in {"no registry","workspace not registered"}):
+        print("提示：其他專案可用的 brain 指令未能全部更新，請在知識庫工作區執行 tools/global_entry.py status 查看。",file=sys.stderr)
+    return result
+def apply(p,*args,**kwargs):
+    result=_apply(p,*args,**kwargs); result["global_entries"]=align_global(p["workspace"]); return result
+def rollback(workspace,*args,**kwargs):
+    result=_rollback(workspace,*args,**kwargs); result["global_entries"]=align_global(workspace); return result
 def status(workspace):
     workspace=workspace.absolute(); plain(workspace); admission=control_admission(workspace); bad=[]
     for t in txs(workspace):

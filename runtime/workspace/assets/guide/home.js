@@ -70,7 +70,7 @@ cradle:'<path d="M3.5 12.5h17c0 4.6-3.8 7.7-8.5 7.7s-8.5-3.1-8.5-7.7z"/><path d=
     return ['brain-think', t + '目前可以下甚麼結論？還欠甚麼證據？', '想清楚', '完成後會出現在「思考紀錄」。'];
   };
   let homeState = null, selectedAI = null, detecting = false, failures = 0, serviceNotice = '', settingsPending = 0, settingsTurn = 0, runnerUpdate = Promise.resolve(), askSelecting = false, askJob = null, askPanel = false, askPoll = 0, askAction = false, check = () => Promise.resolve(), barNotice = null;   // barNotice: what happened to exactly this command; a later redraw must not wipe it
-  const prefix = () => homeState?.ais[selectedAI]?.prefix || '$';
+  const prefix = () => homeState?.ais[selectedAI]?.prefix || '/';
   const withPrefix = text => text.replace(/^[$/]/, prefix());
   const fill = (op, v) => { const p = withPrefix(D.ops[op].prompt), hole = /\[[^\]]*\]|<[^>]*>/; return !v ? p : hole.test(p) ? p.replace(hole, () => v) : p.split(' ')[0] + ' ' + v; };
   const show = (box, full) => { const one = full.replace(/\s*\n\s*/g, ' ⏎ '), i = one.search(/\s/); box.replaceChildren(el('em', { textContent: i < 0 ? one : one.slice(0, i) }), i < 0 ? '' : one.slice(i)); box.title = full; };
@@ -84,6 +84,7 @@ cradle:'<path d="M3.5 12.5h17c0 4.6-3.8 7.7-8.5 7.7s-8.5-3.1-8.5-7.7z"/><path d=
   const closeAI = () => { $('.ai-list').hidden = true; $('.ai-choice').setAttribute('aria-expanded', 'false'); askSelecting = false; };
   const drawAI = () => {
     const list = $('.ai-list'), rows = $('.ai-rows');
+    document.querySelectorAll('dialog.all .op code').forEach(c => { c.textContent = withPrefix(c.textContent); }); $('.prefix-note').hidden = !!selectedAI;
     $('.ai-choice').hidden = !homeState;
     if (!homeState) { closeAI(); return; }
     const label = 'AI：' + (selectedAI ? homeState.ais[selectedAI].label : '未選');
@@ -309,21 +310,21 @@ cradle:'<path d="M3.5 12.5h17c0 4.6-3.8 7.7-8.5 7.7s-8.5-3.1-8.5-7.7z"/><path d=
     interrupted: () => '上次中斷，按「再試」由草稿繼續。',
     materials_incomplete: () => '材料未能讀齊，請收窄或改問。'
   }).map(([code, text]) => [code, {text, buttons: ({capture_blocked:['text'], no_captions:['text'], registry_unreadable:['fix'], too_many_questions:['copy'], not_logged_in:['ai'], usage_limit:['ai']})[code] || []}]));
-  const disconnected = '首頁的連線停了。請到知識庫資料夾的 assets，按兩下「開啟知識星雲」，再按「工作首頁」。做到一半的工作可以在那裏再試。';
+  const disconnected = '首頁的連線停了。請到第二大腦資料夾的 assets，按兩下「開啟知識星雲」，再按「工作首頁」。做到一半的工作可以在那裏再試。';
   const safeHref = h => typeof h === 'string' && /^\/(?!\/)[^?#\\]*\.html$/.test(h) ? h : '';
   const jobPath = j => '/api/cradle/jobs/' + encodeURIComponent(j.job_id);
   let jobs = [], turns = [], jobPanel = false, currentJob = null, jobTimer = 0, jobOffline = false, sending = false, cancelPending = false, jobAction = false, startedHome = false, hiddenDone = false;
   const stage = () => { const count = N.filter(n => n.k === 's').length; if (!count) return jobs.length || askJob || sending ? 'working' : 'first'; if (count === 1 && !N.some(n => n.k === 't') && !askJob && !turns.length) return 'one'; return ''; };
   const aiName = () => selectedAI === 'codex' ? 'Codex' : 'Claude';
   const unavailable = () => {
-    if (!HOME_SYNC || (!homeState && failures >= 2)) return '這一頁沒有連線，暫時只能複製指令。想在這裏直接存入，請到知識庫資料夾的 assets，按兩下「開啟知識星雲」，再按「工作首頁」。';
+    if (!HOME_SYNC || (!homeState && failures >= 2)) return '這一頁沒有連線，暫時只能複製指令。想在這裏直接存入，請到第二大腦資料夾的 assets，按兩下「開啟知識星雲」，再按「工作首頁」。';
     if (!homeState) return '';
     const reason = [homeState.runner?.reason, ...Object.values(homeState.ais || {}).map(a => a.reason)].filter(Boolean).join(' ');
     if (homeState.supported === false) return '在首頁直接叫 AI 暫時只支援 Windows。';
     if (!homeState.runner) return '這部電腦目前無法在首頁直接叫 AI，暫時只能複製指令。';
     const ais = Object.values(homeState.ais || {}); if (ais.some(a => a.ready !== false)) return '';
     if (/api[ _-]?key/i.test(reason)) return '首頁暫時只支援用訂閱帳戶登入，現在只能複製指令。';
-    if (ais.every(a => !a.installed)) return '這部電腦未找到 Claude Code 或 Codex。安裝並登入其中一個後，重新載入這一頁。';
+    if (ais.every(a => !a.installed)) return '這部電腦未找到 Claude Code 或 Codex。安裝並登入其中一個後，重新載入這一頁；用 Antigravity 的話，複製指令到 AI 對話便可。';
     if (reason) return reason + ' 暫時只能複製指令。';
     return '';
   };

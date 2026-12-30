@@ -35,7 +35,7 @@ def load_scenes(assets: Path, entries: list[dict]) -> dict:
         scenes, operations = data['scenes'], data['operations']
         if data['schema'] != 'creative_second_brain_home_scenes_v1' or [s['key'] for s in scenes] != ['save', 'find', 'think', 'make', 'care']:
             raise ValueError('invalid scene keys')
-        expected = {e['skill'] for e in entries} - {'brain-guide', 'brain-nebula'} | {'brain-ask'}
+        expected = {e['skill'] for e in entries} - {'brain-home', 'brain-nebula'} | {'brain-ask'}
         found = {skill for scene in scenes for skill in scene['skills']}
         if found != expected or set(operations) != expected:
             raise ValueError('invalid scene skills')
@@ -76,15 +76,15 @@ def render(*, assets: Path, entries: list[dict], title: str, version: str, note:
             positions[skill] = (scene['key'], number)
         number += 1
     rows.append((number, '<h3>由 AI 對話打開頁面</h3>'))
-    positions.update({'brain-guide': ('', number + 1), 'brain-nebula': ('', number + 2)})
+    positions.update({'brain-home': ('', number + 1), 'brain-nebula': ('', number + 2)})
     for row in entries + [dict(key='ask', skill='brain-ask', **contract['brain-ask'])]:
         key, skill = row['key'], row['skill']
         scene, position = positions[skill]
         heading, purpose, prompt = (html.escape(row[k]) for k in ('home_title', 'purpose', 'host_prompt'))
-        icon = scenes['operations'][skill]['icon'] if scene else ('home' if skill == 'brain-guide' else 'star')
+        icon = scenes['operations'][skill]['icon'] if scene else ('home' if skill == 'brain-home' else 'star')
         marker = 'data-quick="brain-ask"' if skill == 'brain-ask' else 'data-skill="' + html.escape(skill, quote=True) + '"'
         field_id = '' if skill == 'brain-ask' else ' id="public-command-' + html.escape(key, quote=True) + '"'
-        rows.append((position, '<div class="op" id="p-' + html.escape(key, quote=True) + '" ' + marker + ' data-scene="' + scene + '" data-icon="' + html.escape(icon, quote=True) + '" data-tone="' + (scene or 'top') + '"><span class="app"></span><div><b>' + heading + '</b><code>' + html.escape(row['host_prompt'].split()[0]) + '</code></div><p>' + purpose + '</p><button class="gb op-action" type="button">' + ('使用' if scene else '複製') + '</button><textarea class="vh"' + field_id + ' readonly tabindex="-1" aria-hidden="true">' + prompt + '</textarea></div>'))
+        rows.append((position, '<div class="op" id="p-' + html.escape(key, quote=True) + '" ' + marker + ' data-scene="' + scene + '" data-icon="' + html.escape(icon, quote=True) + '" data-tone="' + (scene or 'top') + '"><span class="app"></span><div><b>' + heading + '</b><code>' + html.escape('/' + skill) + '</code></div><p>' + purpose + '</p><button class="gb op-action" type="button">' + ('使用' if scene else '複製') + '</button><textarea class="vh"' + field_id + ' readonly tabindex="-1" aria-hidden="true">' + prompt + '</textarea></div>'))
     commands = [row for _, row in sorted(rows)]
     try:
         template = (assets / 'daily-home.html').read_text(encoding='utf-8')
