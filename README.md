@@ -168,7 +168,7 @@ AI 答問題時可以追問：「哪些有資料支持？哪些是你推論的�
 
 輸入 `$brain-update`。先關閉 Obsidian，更新期間不要存入新內容，可能要幾分鐘。筆記和設定會保留；新版核對不過，會自動退回舊版。
 
-1.9.15 沒有這個指令。下載 [最新 ZIP](https://github.com/Adamchanadam/creative-second-brain/releases/latest)，連同 [安裝提示文字](install-prompt.txt) 交給 AI，說明要升級並保留所有筆記。
+AI 說找不到這個指令？你裝的是舊版。把 [最新 ZIP](https://github.com/Adamchanadam/creative-second-brain/releases/latest) 和 [安裝提示文字](install-prompt.txt) 交給它，說「幫我升級，保留所有筆記」就可以。
 
 ### 備份
 
