@@ -7,12 +7,12 @@
 <p align="center">你的材料，你的第二大腦。<br>仰望知識的星空，讓想法相遇。</p>
 <p align="center">把文章、文字和圖片交給 AI，整理成你自己的知識庫。<br>之後可以問、可以想、可以寫。</p>
 <p align="center"><sub>Adam Chan 作品｜AI 生活策展人｜<a href="https://ko-fi.com/adamchanadam">Ko-fi</a></sub></p>
-<p align="center"><sub>A personal knowledge base for Obsidian, run by your own Claude Code or Codex. Interface in Traditional Chinese.</sub></p>
+<p align="center"><sub>A personal knowledge base for Obsidian, run by your own Claude Code, Codex or Google Antigravity. Interface in Traditional Chinese.</sub></p>
 
 <p align="center">
   <a href="https://github.com/Adamchanadam/creative-second-brain/releases/latest"><img src="https://img.shields.io/github/v/release/Adamchanadam/creative-second-brain?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=8b6cf0" alt="最新版本"></a>
   <img src="https://img.shields.io/badge/Windows-%E5%B7%B2%E9%A9%97%E6%94%B6-4c8bf5" alt="Windows 已驗收">
-  <img src="https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex-d9a441" alt="配合 Claude Code 或 Codex">
+  <img src="https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex%20%7C%20Antigravity-d9a441" alt="配合 Claude Code、Codex 或 Antigravity">
 </p>
 
 <p align="center"><a href="#features">認識功能</a> · <a href="#install">開始安裝</a> · <a href="#use">日常使用</a> · <a href="#keep">更新與備份</a> · <a href="#notes">使用前要知道</a></p>
@@ -35,7 +35,7 @@
 <a id="features"></a>
 ## 可以做甚麼
 
-它要配合能操作你電腦檔案的 AI 工具，例如 Codex 或 Claude Code。筆記用 Obsidian（筆記軟體）閱讀，全部放在你電腦的一個資料夾。
+它要配合能操作你電腦檔案的 AI 工具，例如 Claude Code、Codex 或 Google Antigravity（[各有甚麼分別](#ai)）。筆記用 Obsidian（筆記軟體）閱讀，全部放在你電腦的一個資料夾。
 
 - **存入**：網址、論文、YouTube 字幕、文字、圖片。原文和 AI 的解讀分開放。
 - **找回**：問一句，AI 從知識庫找答案並附出處，不改動筆記。
@@ -54,11 +54,23 @@
 
 例如，你要準備一份「怎樣學得更有效」的報告：先存幾篇學習方法的文章，請 AI 比較共同點與分歧，再用這些材料整理報告。日後讀到新文章，可以回頭看它補充或挑戰了甚麼。
 
+<a id="ai"></a>
+### 配合哪個 AI
+
+| AI 工具 | 在首頁按一下，直接做完 | 在 AI 對話用指令 |
+|---|---|---|
+| Claude Code | 可以 | 可以 |
+| Codex | 可以 | 可以 |
+| Google Antigravity | 未支援，首頁會提供複製指令 | 可以。存文字和提問已實測，其他操作和安裝未逐項測試 |
+| 騰訊 WorkBuddy 等 | 未支援，首頁會提供複製指令 | 可以試，未測試 |
+
+首頁直接叫 AI 時，AI 會在背後自己工作，所以要先確認它只能讀寫指定的資料夾。Antigravity 暫時未能這樣限制，才留在對話裏用。
+
 <a id="install"></a>
 ## 安裝
 
 1. 下載 [最新正式版本](https://github.com/Adamchanadam/creative-second-brain/releases/latest) 的 `creative-second-brain-版本號.zip`。
-2. 把 ZIP 和 [安裝提示文字](install-prompt.txt) 交給你電腦上的 Claude Code 或 Codex。它會檢查電腦、問你幾條問題，然後動手安裝。
+2. 把 ZIP 和 [安裝提示文字](install-prompt.txt) 交給你電腦上的 AI 工具。它會檢查電腦、問你幾條問題，然後動手安裝。
 3. 照 AI 的提示，在 Obsidian 完成三個小步驟，便拿到自己的首頁。
 
 **已經有 Obsidian 筆記？先告訴 AI。** 目前接不進來，要另開一個新的知識庫，原來的筆記不會被搬動或覆寫。用本工具 1.9.15 或之後版本建立的，可以升級。
@@ -69,7 +81,7 @@
 <summary><strong>開始前要準備甚麼</strong></summary>
 
 - **一部 Windows 電腦**，用來保存筆記。
-- **一個能操作你電腦檔案的 AI 工具**，例如 Codex 或 Claude Code，先裝好並登入。只有網頁聊天的 AI 裝不了。Google Antigravity、騰訊 WorkBuddy 等可以試，但未驗收。AI 服務的收費另計。
+- **一個能操作你電腦檔案的 AI 工具**，例如 Claude Code、Codex 或 Google Antigravity，先裝好並登入（[各有甚麼分別](#ai)）。只有網頁聊天的 AI 裝不了。AI 服務的收費另計。
 - **想畫新資訊圖才需要 Codex**，用 ChatGPT 帳戶登入（見 [Codex 官方說明](https://learn.chatgpt.com/docs)）。你用別的 AI，也可以交給電腦上的 Codex 畫。沒有它，其他功能照用。
 
 Obsidian、Python、Node 不用先裝，AI 檢查後會問你，你同意才裝。
@@ -132,7 +144,7 @@ AI 會先檢查電腦，再一次問齊：你的顯示名稱、筆記庫名稱�
 
 ### 其他操作在 AI 對話做
 
-先讓 AI 打開你的第二大腦資料夾，再把指令貼到對話。Codex 用 `$brain-`，Claude Code 用 `/brain-`。記不住就到首頁「全部操作」按一下複製。
+先讓 AI 打開你的第二大腦資料夾，再把指令貼到對話。Codex 用 `$brain-`，Claude Code 和 Antigravity 用 `/brain-`。記不住就到首頁「全部操作」按一下複製。
 
 | 想做甚麼 | 貼到 AI 對話的例子 |
 |---|---|
