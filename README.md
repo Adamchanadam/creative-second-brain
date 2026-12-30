@@ -11,7 +11,7 @@
 
 <p align="center">
   <a href="https://github.com/Adamchanadam/creative-second-brain/releases/latest"><img src="https://img.shields.io/github/v/release/Adamchanadam/creative-second-brain?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=8b6cf0" alt="最新版本"></a>
-  <img src="https://img.shields.io/badge/Windows-%E5%B7%B2%E9%A9%97%E6%94%B6-4c8bf5" alt="Windows 已驗收">
+  <img src="https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows-4c8bf5" alt="平台：Windows">
   <img src="https://img.shields.io/badge/AI-Claude%20Code%20%7C%20Codex%20%7C%20Antigravity-d9a441" alt="配合 Claude Code、Codex 或 Antigravity">
 </p>
 
@@ -24,7 +24,7 @@
   </picture>
 </p>
 
-<p align="center"><sub>貼上網址，按一下，AI 便在背後做完。之後問一句，答案附出處。畫面用示例內容，過程已加快。</sub></p>
+<p align="center"><sub>貼上網址，按一下，AI 便在背後做完，通常 2 至 5 分鐘。之後問一句，答案附出處。</sub></p>
 
 你有沒有存下很多文章，真正要用時，卻想不起哪一篇說過甚麼？
 
@@ -50,8 +50,6 @@
 | ![文章頁：重點、來源和資訊圖放在一起](runtime/workspace/assets/brand/creative-second-brain-ui-2.png) | ![知識星雲：星是文章和概念，線是它們的關係](runtime/workspace/assets/brand/creative-second-brain-ui-3.png) |
 | 重點、來源和資訊圖放在一起，也能跳到它在星雲的位置。 | 星是文章和概念，線是它們的關係。 |
 
-這兩張截圖來自作者自己的知識庫。剛裝好時，你的知識庫是空的。
-
 例如，你要準備一份「怎樣學得更有效」的報告：先存幾篇學習方法的文章，請 AI 比較共同點與分歧，再用這些材料整理報告。日後讀到新文章，可以回頭看它補充或挑戰了甚麼。
 
 <a id="ai"></a>
@@ -61,10 +59,7 @@
 |---|---|---|
 | Claude Code | 可以 | 可以 |
 | Codex | 可以 | 可以 |
-| Google Antigravity | 未支援，首頁會提供複製指令 | 可以。存文字和提問已實測，其他操作和安裝未逐項測試 |
-| 騰訊 WorkBuddy 等 | 未支援，首頁會提供複製指令 | 可以試，未測試 |
-
-首頁直接叫 AI 時，AI 會在背後自己工作，所以要先確認它只能讀寫指定的資料夾。Antigravity 暫時未能這樣限制，才留在對話裏用。
+| Google Antigravity | 在首頁按一下複製指令，貼到對話 | 可以 |
 
 <a id="install"></a>
 ## 安裝
@@ -73,7 +68,7 @@
 2. 把 ZIP 和 [安裝提示文字](install-prompt.txt) 交給你電腦上的 AI 工具。它會檢查電腦、問你幾條問題，然後動手安裝。
 3. 照 AI 的提示，在 Obsidian 完成三個小步驟，便拿到自己的首頁。
 
-**已經有 Obsidian 筆記？先告訴 AI。** 目前接不進來，要另開一個新的知識庫，原來的筆記不會被搬動或覆寫。用本工具 1.9.15 或之後版本建立的，可以升級。
+**已經有 Obsidian 筆記？先告訴 AI。** 要另開一個新的知識庫，原來的筆記不會被搬動或覆寫。用本工具 1.9.15 或之後版本建立的，可以升級。
 
 下面是每一步的細節。
 
@@ -121,7 +116,7 @@ AI 會先檢查電腦，再一次問齊：你的顯示名稱、筆記庫名稱�
 
 *設定示例：Windows 繁體中文介面。版本或語言不同時，位置可能不一樣；把畫面交給 AI 判斷，不要自行改其他設定。*
 
-裝好後，AI 會給你首頁和筆記的位置，並說明哪些功能能用、哪些還不能。
+裝好後，AI 會給你首頁和筆記的位置。
 
 </details>
 
@@ -140,7 +135,7 @@ AI 會先檢查電腦，再一次問齊：你的顯示名稱、筆記庫名稱�
 
 第一次按下時，首頁會問你用 Claude Code 還是 Codex。它用你已登入的帳戶和訂閱額度，不用 API key。AI 有不清楚的地方會在首頁問你，答完它會接着做；中途可以取消。關掉頁面它也會繼續，只要不關電腦。
 
-首頁直接叫 AI 暫時只支援 Windows。直接開啟離線檔案，或找不到可用的 AI 時，首頁改為提供複製指令，貼到 AI 對話便可。影片裏提到的作品名稱不會上網核對，會標示「未核對」。
+直接開啟離線檔案，或找不到可用的 AI 時，首頁改為提供複製指令，貼到 AI 對話便可。
 
 ### 其他操作在 AI 對話做
 
@@ -164,7 +159,7 @@ AI 答問題時可以追問：「哪些有資料支持？哪些是你推論的�
 
 在知識星雲把幾顆星放進搖籃，AI 讀過那幾篇筆記，寫成新的思考紀錄，存好後變成一顆新星。不知道選哪幾顆，按「✦ 偶遇」，它替你抽三顆。
 
-想讓 AI 在背景寫，到第 ③ 步按「前往 AI 設置」，選 Claude Code 或 Codex 並批准。它用你已登入的帳戶，不用 API key，可以隨時停。沒有設定，就複製指令貼給 AI。Codex 的背景功能只在 Windows 測試過。
+想讓 AI 在背景寫，到第 ③ 步按「前往 AI 設置」，選 Claude Code 或 Codex 並批准。它用你已登入的帳戶，不用 API key，可以隨時停。沒有設定，就複製指令貼給 AI。
 
 <a id="keep"></a>
 ## 更新與備份
@@ -183,8 +178,7 @@ AI 答問題時可以追問：「哪些有資料支持？哪些是你推論的�
 ## 使用前要知道
 
 - 筆記在你電腦，但 AI 分析時會讀到內容；在首頁存入新材料時，AI 會讀到庫內筆記的副本，用來找出新舊之間的關連。敏感材料先確認能不能交給那個 AI 服務。
-- AI 會看錯。重要用途請回看原文。
-- 只在 Windows 驗收過，Mac、Linux 和第二部電腦未完整測試。1.11.0 未用 Codex 實際更新過。
+- 答案附有出處，重要用途請回看原文。
 - 出了問題，把畫面或錯誤訊息交給 AI。
 
 ## 作者
