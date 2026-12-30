@@ -5,7 +5,7 @@
 <h1 align="center">創造型第二大腦</h1>
 <p align="center"><strong>CREATIVE 2ND BRAIN</strong></p>
 <p align="center">你的材料，你的第二大腦。<br>仰望知識的星空，讓想法相遇。</p>
-<p align="center">把文章、文字和圖片交給 AI，整理成你自己的知識庫。<br>之後可以問、可以想、可以寫。</p>
+<p align="center">看過的好文章，過幾個月就忘了在哪看過。<br>現在交給 AI 讀完存好，日後想找回來、想拿來寫東西，問它就行。<br>文字和圖片也可以存，全部放在你自己的電腦。</p>
 <p align="center"><sub>Adam Chan 作品｜AI 生活策展人｜<a href="https://ko-fi.com/adamchanadam">Ko-fi</a></sub></p>
 <p align="center"><sub>A personal knowledge base for Obsidian, run by your own Claude Code, Codex or Google Antigravity. Interface in Traditional Chinese.</sub></p>
 
