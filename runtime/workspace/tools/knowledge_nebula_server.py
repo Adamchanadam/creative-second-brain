@@ -587,6 +587,18 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, {'preferences': load_preferences(self.server.vault)})
             except ValueError:
                 return self.reply(422, {'error':'已保存的星雲偏好無法讀取，沒有覆寫原有設定。'})
+        if path == '/api/home-state':
+            if not self.allowed_preference_request():
+                return self.reply(403, {'error':'這頁與閱讀服務的連線已過期。'})
+            store = self.server.cradle
+            runner = None if os.name != 'nt' or isinstance(store, NoCradle) else store.summaries()['runner']
+            rows = {row['name']: row for row in store.runner_state['runners']} if runner else {}
+            # ready: true, false, or null while the first detection is still running
+            ais = {name: {'label': ai['label'], 'prefix': ai['prefix'],
+                          'installed': rows.get(name, {}).get('installed'), 'reason': rows.get(name, {}).get('reason'),
+                          'ready': rows.get(name, {}).get('ready') if runner else False}
+                   for name, ai in (cradle.AIS if cradle else {'claude': {'label': 'Claude', 'prefix': '/'}, 'codex': {'label': 'Codex', 'prefix': '$'}}).items()}
+            return self.reply(200, {'ais': ais, 'runner': runner, 'supported': os.name == 'nt'})
         if path == '/api/constellations':
             if not self.allowed_preference_request():
                 return self.reply(403, {'error':'星座只供目前本機星雲使用。'})
@@ -617,7 +629,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = body.replace(b'const LOCAL_SYNC=null;', injection.encode(), 1)
             elif target == self.server.root/'index.html' or (target.parent == self.server.page.parent and target.name in {'index.html','knowledge.html','thinking.html'}):
                 if target == self.server.root/'index.html':
-                    body = body.replace(b'const HOME_SYNC=null;', ('const HOME_SYNC='+json.dumps({'token':self.server.token})+';').encode(), 1)
+                    body = body.replace(b'const HOME_SYNC=null;', ('const HOME_SYNC='+json.dumps({'token':self.server.token, 'workspace':str(self.server.root)})+';').encode(), 1)
                 # Catalogue filters already live in the URL. Preserve scroll on
                 # automatic reload; never rewrite or inject the files on disk.
                 script = """<script>(function(){const revision=REVISION,key='reader-auto:'+location.pathname;let busy=0;for(const e of ['keydown','input','pointerdown','wheel'])document.addEventListener(e,()=>busy=Date.now(),{passive:true});try{const saved=JSON.parse(sessionStorage.getItem(key)||'null');if(saved){sessionStorage.removeItem(key);requestAnimationFrame(()=>{scrollTo(0,saved.y);if(saved.focus)document.getElementById(saved.focus)?.focus({preventScroll:true});});}}catch{}setInterval(async()=>{try{const r=await fetch(location.href,{method:'HEAD',cache:'no-store'});if(!r.ok||document.hidden||Date.now()-busy<2500)return;if(r.headers.get('X-Reader-Revision')!==revision){try{sessionStorage.setItem(key,JSON.stringify({y:scrollY,focus:document.activeElement?.id}));}catch{}location.reload();}}catch{}},5000);})();</script>""".replace('REVISION', json.dumps(self.reader_revision))
@@ -643,13 +655,18 @@ class Handler(BaseHTTPRequestHandler):
             try: length = int(self.headers.get('Content-Length', '0'))
             except ValueError: length = 0
         allowed = self.allowed_lifecycle_request() if method == 'POST' else self.allowed_preference_request()
-        if not allowed: return self.reply(403, {'error':'搖籃孕育只供目前本機星雲頁面使用。'})
-        if cradle is None: return self.reply(404, {'error':'這個工作區還沒有安裝星之搖籃。'})
+        if not allowed: return self.reply(403, {'error':'這項功能只供目前本機星雲頁面使用。'})
+        if cradle is None: return self.reply(404, {'error':'這個工作區還沒有安裝這項功能。'})
         if method == 'POST' and 0 < length <= 65536: raw = self.rfile.read(length)
         self.server.last_active = time.monotonic()
         store, missing = self.server.cradle, {'error':'沒有此孕育工作。'}
         parts = path.removeprefix('/api/cradle/').split('/')
+        is_ask = parts[0] == 'ask'
+        is_ingest, is_think = parts[0] == 'home', False
         try:
+            if parts == ['ask'] and method == 'GET': return self.reply(200, store.current_ask())
+            if parts == ['home'] and method == 'GET': return self.reply(200, {'jobs':store.home_jobs()})
+            if parts == ['ask', 'clear'] and method == 'POST': return self.reply(200, store.clear_ask())
             if parts == ['runners'] and method == 'GET':
                 return self.reply(200, store.runners(refresh='refresh=1' in urlsplit(self.path).query.split('&')))
             if parts == ['settings'] and method == 'POST':
@@ -657,26 +674,53 @@ class Handler(BaseHTTPRequestHandler):
                 except cradle.CradleError: raise cradle.CradleError(400, 'AI 設置的要求格式不正確。') from None
                 return self.reply(200, store.set_runner(body))
             if parts == ['jobs']:
-                return self.reply(200, store.summaries()) if method == 'GET' else self.reply(202, store.create(self.cradle_body(raw, length)))
+                if method == 'GET': return self.reply(200, store.summaries())
+                body = self.cradle_body(raw, length)
+                is_ask = isinstance(body, dict) and body.get('kind') == 'ask'
+                is_ingest = isinstance(body, dict) and body.get('kind') == 'ingest'
+                is_think = isinstance(body, dict) and body.get('kind') == 'home_think'
+                return self.reply(202, store.create(body))
             if len(parts) >= 2 and parts[0] == 'jobs' and re.fullmatch(r'CJ-\d{8}-\d{4}', parts[1]):
                 job_id, action = parts[1], '/'.join(parts[2:])
                 status = store.status(job_id)
-                if status is None: return self.reply(404, missing)
+                if status is None:
+                    if method == 'POST' and action == 'cancel' and job_id in getattr(store, 'removed_asks', ()):
+                        return self.reply(200, {'job':None})
+                    return self.reply(404, missing)
+                is_ask = status.get('kind') == 'ask'
+                is_ingest = status.get('kind') in {'ingest', 'home_think'}
+                is_think = status.get('kind') == 'home_think'
+                if is_ingest: missing = {'error':'沒有此操作。'}
                 if method == 'GET' and action == '': return self.reply(200, status)
                 if method == 'GET' and action == 'draft':
                     draft = store.draft(job_id)
                     return self.reply(200, draft) if draft else self.reply(404, missing)
-                if method == 'POST' and action == 'retry': return self.reply(200, store.retry(job_id))
+                if method == 'POST' and action == 'retry':
+                    if is_ingest and length:
+                        return self.reply(200, store.retry(job_id, self.cradle_body(raw, length)))
+                    return self.reply(200, store.retry(job_id))
                 if method == 'POST' and action == 'cancel': return self.reply(200, store.cancel(job_id))
+                if method == 'POST' and action == 'answer' and is_ingest: return self.reply(200, store.answer(job_id, self.cradle_body(raw, length)))
+                if method == 'POST' and action == 'clear' and is_ingest:
+                    if length > 16384: raise cradle.CradleError(400, '清除要求格式不正確。')
+                    return self.reply(200, store.clear(job_id))
         except cradle.CradleError as error:
-            return self.reply(error.status, {'error':error.message})
+            message = error.message
+            if is_ask:
+                message = message.replace('孕育工作', '快答').replace('孕育', '作答').replace('搖籃', '背景工作')
+            elif is_think:
+                message = message.replace('孕育工作', '工作').replace('孕育', '深入想').replace('搖籃', '背景工作')
+            elif is_ingest:
+                message = message.replace('孕育工作', '工作').replace('孕育', '存入').replace('搖籃', '背景工作')
+            return self.reply(error.status, {'error':message})
         except (ValueError, OSError):
-            return self.reply(500, {'error':'孕育工作的資料夾無法使用，沒有開始孕育。'})
+            return self.reply(500, {'error':'快答的資料夾無法使用。' if is_ask else '深入想的資料夾無法使用。' if is_think else '存入工作的資料夾無法使用。' if is_ingest else '孕育工作的資料夾無法使用，沒有開始孕育。'})
         return self.reply(404, missing)
 
     def do_POST(self):
         path = urlsplit(self.path).path
         if path == '/api/inbox-image': return self.inbox_image()
+        if path == '/api/inbox-text': return self.inbox_text()
         if path.startswith('/api/cradle/'): return self.cradle_request('POST', path)
         if path == '/api/refresh-jobs':
             if not self.allowed_preference_request():
@@ -773,6 +817,54 @@ class Handler(BaseHTTPRequestHandler):
             self.server.last_active = time.monotonic()
             self.server.end_write()
 
+    def save_inbox(self, data, suffix, kind):
+        relative = '.reader-runtime/inbox/' + date.today().isoformat() + '-' + hashlib.sha256(data).hexdigest()[:12] + '.' + suffix
+        def safe_path():
+            path = nebula.inside(self.server.root, relative)
+            for part in (self.server.root/'.reader-runtime', path.parent, path):
+                try: st = part.lstat()
+                except FileNotFoundError: continue
+                if stat.S_ISLNK(st.st_mode) or getattr(st, 'st_file_attributes', 0) & 0x400: raise ValueError('Link/junction paths are not supported')
+            return path
+        with self.server.lifecycle_lock:
+            if self.server.retiring: return self.reply(409, {'error':'閱讀服務正在安全接替，' + kind + '沒有存入。'})
+            try:
+                with self.server.inbox_lock:
+                    target = safe_path()
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target = safe_path()
+                    if not target.exists():
+                        temp = target.parent / ('.image-' + secrets.token_hex(8) + '.tmp')
+                        try:
+                            with temp.open('xb') as handle:
+                                handle.write(data); handle.flush(); os.fsync(handle.fileno())
+                            atomic_replace(temp, target, check=safe_path)
+                        finally:
+                            if temp.exists(): temp.unlink()
+            except (ValueError, OSError):
+                return self.reply(400, {'error':kind + '資料夾無法使用，' + kind + '沒有存入。'})
+        self.server.last_active = time.monotonic()
+        return self.reply(200, {'path':relative, 'bytes':len(data)})
+
+    def inbox_text(self):
+        if not self.allowed_lifecycle_request():
+            return self.reply(403, {'error':'這頁與閱讀服務的連線已過期，文字沒有存入。'})
+        self.server.last_active = time.monotonic()
+        raw_length = self.headers.get('Content-Length', '')
+        if not re.fullmatch(r'[0-9]+', raw_length):
+            self.close_connection = True
+            return self.reply(400, {'error':'文字長度不正確，沒有存入。'})
+        length = int(raw_length)
+        if length > 1048576:
+            self.close_connection = True
+            return self.reply(413, {'error':'文字超過 1 MB，沒有存入。'})
+        data = self.rfile.read(length)
+        try:
+            if len(data) != length or not data.decode('utf-8').strip(): raise ValueError()
+        except (ValueError, UnicodeDecodeError):
+            return self.reply(400, {'error':'文字為空或格式不正確，沒有存入。'})
+        return self.save_inbox(data, 'txt', '文字')
+
     def inbox_image(self):
         limit = 25 * 1024 * 1024
         try:
@@ -798,33 +890,7 @@ class Handler(BaseHTTPRequestHandler):
         data = b''.join(chunks)
         suffix = 'png' if data.startswith(b'\x89PNG\r\n\x1a\n') else 'jpg' if data.startswith(b'\xff\xd8\xff') else 'webp' if data[:4] == b'RIFF' and data[8:12] == b'WEBP' else ''
         if not suffix: return self.reply(415, {'error':'這個檔案不是 PNG、JPEG 或 WebP 圖片，沒有存入。'})
-        relative = '.reader-runtime/inbox/' + date.today().isoformat() + '-' + hashlib.sha256(data).hexdigest()[:12] + '.' + suffix
-        def safe_path():
-            path = nebula.inside(self.server.root, relative)
-            for part in (self.server.root/'.reader-runtime', path.parent, path):
-                try: st = part.lstat()
-                except FileNotFoundError: continue
-                if stat.S_ISLNK(st.st_mode) or getattr(st, 'st_file_attributes', 0) & 0x400: raise ValueError('Link/junction paths are not supported')
-            return path
-        with self.server.lifecycle_lock:
-            if self.server.retiring: return self.reply(409, {'error':'閱讀服務正在安全接替，圖片沒有存入。'})
-            try:
-                with self.server.inbox_lock:
-                    target = safe_path()
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target = safe_path()
-                    if not target.exists():
-                        temp = target.parent / ('.image-' + secrets.token_hex(8) + '.tmp')
-                        try:
-                            with temp.open('xb') as handle:
-                                handle.write(data); handle.flush(); os.fsync(handle.fileno())
-                            atomic_replace(temp, target, check=safe_path)
-                        finally:
-                            if temp.exists(): temp.unlink()
-            except (ValueError, OSError):
-                return self.reply(400, {'error':'圖片資料夾無法使用，圖片沒有存入。'})
-        self.server.last_active = time.monotonic()
-        return self.reply(200, {'path':relative, 'bytes':length})
+        return self.save_inbox(data, suffix, '圖片')
 
 
 def main():

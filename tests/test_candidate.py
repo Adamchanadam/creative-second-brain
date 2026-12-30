@@ -94,7 +94,7 @@ def main() -> int:
     installed = {path.name for path in (workspace / ".agents" / "skills").iterdir() if path.is_dir()}
     assert COMMANDS == installed
     home = (workspace / "index.html").read_text(encoding="utf-8")
-    assert home.count('data-skill="brain-') == len(PROMPTS) and ">15 項</span>" in home
+    assert home.count('data-skill="brain-') == len(PROMPTS) and ">16 項</span>" in home
     assert "測試用戶 的第二大腦" in home and "本候選" not in home
     assert "creative-second-brain-nebula-logo-v4.png" in home
     assert home.count("創造型第二大腦 | Adam Chan") == 1

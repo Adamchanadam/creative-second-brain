@@ -12,6 +12,8 @@ import json
 import os
 import re
 import shutil
+import sys
+import time
 import unicodedata
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -3300,7 +3302,7 @@ def compounding_metadata_issues(metadata: dict[str, object]) -> list[str]:
     if residue_terms:
         issues.append("section contains reader-facing residue " + "/".join(residue_terms))
     type_values = types if isinstance(types, list) else []
-    link_values = links if isinstance(links, list) else []
+    link_values = [value for value in links if str(value).strip() not in APPLICATION_NON_LINK_PLACEHOLDERS] if isinstance(links, list) else []
     if status == "has_insight":
         if not reader_summary or has_application_placeholders(reader_summary):
             issues.append("has_insight requires a non-placeholder reader summary under 洞見")
@@ -6334,6 +6336,110 @@ def write_plan(plan: dict[str, object], *, source_local: bool = False) -> None:
             write_graph_settings(vault)
 
 
+def _boot_time():
+    try:
+        if sys.platform == "win32":
+            import ctypes
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.GetTickCount64.restype = ctypes.c_ulonglong
+            return time.time() - kernel.GetTickCount64() / 1000
+        if sys.platform.startswith("linux"):
+            return time.time() - float(Path("/proc/uptime").read_text().split()[0])
+        if sys.platform == "darwin":
+            import ctypes
+            class Timeval(ctypes.Structure):
+                _fields_ = [("tv_sec", ctypes.c_long), ("tv_usec", ctypes.c_int)]
+            value = Timeval()
+            size = ctypes.c_size_t(ctypes.sizeof(value))
+            libc = ctypes.CDLL(None, use_errno=True)
+            if libc.sysctlbyname(b"kern.boottime", ctypes.byref(value), ctypes.byref(size), None, 0) == 0:
+                return value.tv_sec + value.tv_usec / 1000000
+    except (OSError, ValueError, IndexError, AttributeError):
+        pass
+    return None
+
+
+def _process_exists(pid: int):
+    if pid <= 0 or pid > 0xFFFFFFFF:
+        return None
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        handle = kernel.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return False if ctypes.get_last_error() == 87 else None
+        try:
+            code = wintypes.DWORD()
+            return code.value == 259 if kernel.GetExitCodeProcess(handle, ctypes.byref(code)) else None
+        finally:
+            kernel.CloseHandle(handle)
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return None
+
+
+def stale_write_lock(lock_file: Path):
+    try:
+        info = dict(line.split("=", 1) for line in lock_file.read_text(encoding="utf-8").splitlines() if "=" in line)
+        if info.get("created"):
+            created_at = datetime.fromisoformat(info["created"].replace("Z", "+00:00"))
+            if created_at.tzinfo is None:
+                return None, "lock creation time has no timezone"
+            created = created_at.timestamp()
+        else:
+            created = lock_file.stat().st_mtime
+        boot = _boot_time()
+        if boot is not None and created < boot - 2:
+            return True, "lock predates current boot"
+        pid = int(info.get("pid", ""))
+        alive = _process_exists(pid)
+        if alive is False:
+            return True, "writer process no longer exists"
+        if alive is True:
+            if boot is None or created < boot:
+                return None, "cannot determine whether the lock predates the current boot"
+            return False, "writer process is still running"
+        return None, "cannot determine whether writer is running"
+    except (OSError, ValueError, OverflowError):
+        return None, "cannot determine lock owner or creation time"
+
+
+def clear_stale_write_lock(vault: Path):
+    lock_file = vault / "_registry" / ".write.lock"
+    try:
+        try:
+            before = lock_file.stat()
+        except FileNotFoundError:
+            return {"status": "no_lock", "message": "No write lock exists."}
+        stale, reason = stale_write_lock(lock_file)
+        if stale is not True:
+            return {"status": "blocked", "message": reason}
+        for name in ("sources.jsonl", "knowledge_points.jsonl", "relations.jsonl"):
+            with (lock_file.parent / name).open(encoding="utf-8-sig") as stream:
+                for line in stream:
+                    if line.strip():
+                        json.loads(line)
+        stale, reason = stale_write_lock(lock_file)
+        after = lock_file.stat()
+        if stale is not True or (before.st_ino, before.st_size, before.st_mtime_ns) != (after.st_ino, after.st_size, after.st_mtime_ns):
+            return {"status": "blocked", "message": "Lock changed or is no longer confirmed stale."}
+        lock_file.unlink()
+        return {"status": "cleared", "message": reason}
+    except (OSError, ValueError, UnicodeError) as exc:
+        return {"status": "blocked", "message": f"Registry or lock could not be verified: {exc}"}
+
+
 @contextmanager
 def vault_write_lock(vault: Path):
     assert_management_idle_for_vault(vault)
@@ -6345,11 +6451,11 @@ def vault_write_lock(vault: Path):
     except FileExistsError as exc:
         raise AdapterStop(
             "blocked",
-            f"vault write lock exists at {vault_relative(lock_file)}; finish or inspect the active writer before retrying",
+            f"vault write lock exists at {vault_relative(lock_file)}; finish or inspect the active writer before retrying; if interrupted, use clear-stale-lock",
         ) from exc
     try:
         with os.fdopen(handle, "w", encoding="utf-8") as stream:
-            stream.write(f"pid={os.getpid()}\n")
+            stream.write(f"pid={os.getpid()}\ncreated={datetime.now(timezone.utc).isoformat()}\n")
         yield
     finally:
         try:

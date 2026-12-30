@@ -108,7 +108,7 @@ sync_apply(work, renewal, ["tools/ask_second_brain.py"])
 assert digest(rogue) == reviewed_host and digest(private) == private_before
 assert run(str(work / "tools" / "brain.py"), "doctor", cwd=work)["status"] == "ready"
 assert run(str(work / "tools" / "brain.py"), "context", cwd=work)["status"] == "ready"
-started = run(str(work / "tools" / "brain.py"), "rail", "start", "--text-file", input_file.name, cwd=work)
+started = run(str(work / "tools" / "brain.py"), "rail", "start", "--text-file", input_file.name, "--title", "Host repair source", cwd=work)
 assert started["action"] == "prepare_semantic_plan"
 assert sync_plan(work, ["tools/ask_second_brain.py"])["writes"] == 0
 shared = work / ".agents" / "skills" / "brain-ask" / "SKILL.md"; shared.write_bytes(shared.read_bytes() + b"\n<!-- foreign shared edit -->\n")

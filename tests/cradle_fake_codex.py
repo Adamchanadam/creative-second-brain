@@ -62,7 +62,17 @@ def main():
         trace(grandchild=child.pid)
         time.sleep(120)
     shared.cwd = cwd
-    shared.write_outputs(shared.step_for(task), json.loads((cwd / "packet.json").read_text(encoding="utf-8")))
+    step = shared.step_for(task)
+    is_ingest = step in {"ingest", "image", "attach"}
+    if is_ingest:
+        configs = dict(arg.split("=", 1) for i, arg in enumerate(args) if i and args[i - 1] == "-c" and arg.startswith("mcp_servers.brain.") and "=" in arg)
+        command, tool_args = json.loads(configs["mcp_servers.brain.command"]), json.loads(configs["mcp_servers.brain.args"])
+        if step == "ingest":
+            shared.ingest(command, tool_args, scenario)
+        else:
+            shared.image_output(scenario, command, tool_args)
+    else:
+        shared.write_outputs(shared.step_for(task), json.loads((cwd / "packet.json").read_text(encoding="utf-8")))
 
     def event(value):
         print(json.dumps(value, ensure_ascii=False), flush=True)
@@ -74,6 +84,8 @@ def main():
             "aggregated_output": "", "exit_code": None, "status": "in_progress"}
     event({"type": "item.started", "item": item})
     event({"type": "item.completed", "item": {**item, "exit_code": 0, "status": "completed"}})
+    if is_ingest and scenario != "ingest-no-draft":
+        event({"type": "item.completed", "item": {"id": "check", "type": "mcp_tool_call", "server": "brain", "tool": "check_draft"}})
     if scenario == "exec-mcp":
         event({"type": "item.completed", "item": {"id": "item_1", "type": "mcp_tool_call", "server": "unsafe"}})
     event({"type": "item.completed", "item": {"id": "item_2", "type": "agent_message", "text": "fake completed"}})

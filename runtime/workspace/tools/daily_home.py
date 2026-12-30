@@ -43,7 +43,7 @@ def load_scenes(assets: Path, entries: list[dict]) -> dict:
             if any(not isinstance(scene[k], str) or not scene[k].strip() for k in ('label', 'icon', 'situation', 'goal')) or not isinstance(scene['skills'], list):
                 raise ValueError('invalid scene')
         for row in operations.values():
-            if set(row) != {'icon', 'short', 'label', 'placeholder', 'after'} or any(not isinstance(v, str) for v in row.values()) or not row['icon'] or not row['short']:
+            if set(row) - {'icon', 'short', 'label', 'placeholder', 'after', 'home'} or not {'icon', 'short', 'label', 'placeholder', 'after'} <= set(row) or any(not isinstance(row[k], str) for k in ('icon', 'short', 'label', 'placeholder', 'after')) or not row['icon'] or not row['short'] or ('home' in row and (not isinstance(row['home'], dict) or set(row['home']) != {'button'} or not isinstance(row['home']['button'], str) or not row['home']['button'])):
                 raise ValueError('invalid operation')
         return data
     except (OSError, UnicodeError, ValueError, KeyError, TypeError) as error:
@@ -61,12 +61,14 @@ def render(*, assets: Path, entries: list[dict], title: str, version: str, note:
         row = contract[skill]
         ops[skill] = dict(icon=op['icon'], short=op['short'], label=op['label'], ph=op['placeholder'], after=op['after'],
                           title=row['home_title'], purpose=row['purpose'], prompt=row['host_prompt'])
+        if 'home' in op:
+            ops[skill]['home'] = op['home']
     data = dict(data, base=base, scenes=[[s['key'], s['situation'], s['goal'], s['skills'], s['icon'], s['label']] for s in scenes['scenes']], ops=ops)
     positions, rows = {}, []   # an operation stands under the first situation that has it
     number = 0
     for scene in scenes['scenes']:
         if scene['key'] == 'find': continue
-        skills = [s for s in scene['skills'] if s not in positions]
+        skills = sorted((s for s in scene['skills'] if s not in positions), key=lambda s: 'home' not in scenes['operations'][s])
         if not skills: continue
         rows.append((number, '<h3 data-tone="' + scene['key'] + '">' + html.escape(scene['situation']) + '</h3>'))
         for skill in skills:
@@ -102,7 +104,7 @@ def render(*, assets: Path, entries: list[dict], title: str, version: str, note:
     nav = site_header({'guide': 'index.html', 'knowledge': base + 'knowledge.html',
                        'thinking': base + 'thinking.html', 'nebula': base + 'nebula.html'}, 'guide')
     values = {'TITLE': html.escape(title), 'VERSION': html.escape(version), 'VERSION_NOTE': html.escape(note),
-              'BASE': html.escape(base, quote=True), 'COMMANDS': ''.join(commands), 'NAV': nav, 'COUNT': str(len(entries)),
+              'BASE': html.escape(base, quote=True), 'COMMANDS': ''.join(commands), 'NAV': nav, 'COUNT': str(len(entries) + 1),
               'DIRECTION': direction, 'AI_SETUP': '<a class="nebula-ai" href="' + html.escape(base, quote=True) + 'nebula.html#ai-setup">AI 設置</a>' if ai_setup else '',
               'CSS': css, 'JS': js, 'DATA': encoded}
     parts = re.split(r'(@@[A-Z_]+@@)', template)

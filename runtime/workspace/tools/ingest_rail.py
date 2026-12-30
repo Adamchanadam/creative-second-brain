@@ -1341,14 +1341,13 @@ def prior_knowledge_issues(kp, candidates, *, source_id, concept_names, concept_
 
 
 def validate_plan(root, job_id, response_path, prior_out=None):
-    """Run every submit-plan validation and return the checked package; write nothing.
+    """Run submit-plan validation and return the checked package.
 
     submit-plan and check-plan both go through this one function, so a plan
     that passes the check cannot fail a validation the submit would have run.
-    That includes the reader-visible text checks of the outcome reader-quality
-    audit, which would otherwise block the completion receipt only after the
-    plan is locked, and the writer's application-note gates that decide on the
-    plan's own text (see ``application_writer_preflight_issues``).
+    Reader and application preflight checks provide quick hints; first-intake
+    knowledge-only work is gated by the actual writer and audit rehearsal.
+    The rehearsal writes only a temporary workspace and a diagnostic cache.
     """
     job, package, kp_path = paths(root, job_id)
     if job.get("execution_contract") or (package / "completion_receipt.json").exists():
@@ -1378,6 +1377,28 @@ def validate_plan(root, job_id, response_path, prior_out=None):
         concept_exists=lambda name: _concept_note_exists(vault, name)) + reader_issues
     if reader_issues:
         raise worker.CompilerWorkerV2Error("\n".join(reader_issues))
+    if kp.get("source", {}).get("asset_mode") == worker.ASSET_MODE_KNOWLEDGE and not kp.get("revision"):
+        cache_path = package / WORK_ORDER_DIR / "rehearsal.json"
+        try:
+            fingerprint = {"draft_sha256": plan_sha256(plan),
+                           "registry": worker.rehearsal_registry_fingerprint(vault),
+                           "tools": worker.rehearsal_tool_fingerprint()}
+            try:
+                cache = worker.read_json(cache_path)
+            except (OSError, ValueError, TypeError):
+                cache = {}
+            if not isinstance(cache, dict) or cache != {**fingerprint, "passed": True}:
+                try:
+                    worker.rehearse_project(root, vault, package, kp)
+                except worker.CompilerWorkerV2Error as exc:
+                    worker.write_json(cache_path, {**fingerprint, "passed": False})
+                    lines = [line[:FAILURE_MESSAGE_MAX_CHARS] for line in str(exc).splitlines() if line]
+                    raise worker.CompilerWorkerV2Error("\n".join(lines)) from exc
+                if worker.rehearsal_registry_fingerprint(vault) != fingerprint["registry"] or worker.rehearsal_tool_fingerprint() != fingerprint["tools"]:
+                    raise worker.CompilerWorkerV2Error("rehearsal_unavailable: registry or product files changed during rehearsal; retry")
+                worker.write_json(cache_path, {**fingerprint, "passed": True})
+        except OSError as exc:
+            raise worker.CompilerWorkerV2Error(f"rehearsal_unavailable: {type(exc).__name__}: {exc}") from exc
     return job, package, kp_path, kp
 
 
@@ -1444,8 +1465,8 @@ def check_attempt_summary(root, job):
 def check_plan(root, job_id, response_path):
     """Dry-run of submit-plan: the same validation, with no job, event, package or vault write.
 
-    The one exception is a diagnostic line in ``work_order/check_attempts.jsonl`` while the plan is open
-    (``log_check_attempt``); ``write_performed`` stays false because no plan, job or vault state changes.
+    Diagnostics use ``work_order/check_attempts.jsonl`` and ``work_order/rehearsal.json``;
+    rehearsal also uses a temporary workspace. No plan, job or vault state changes.
 
     ``related_candidates`` (the older candidates the validation used: RC read back from the job, RK searched now) is listed only when there are any.
     """
@@ -2153,8 +2174,26 @@ def next_source_id(root):
     return f"KS-VS-{max(values, default=0) + 1:04d}"
 
 
+def text_title_request(args):
+    if not args.text_file or args.title:
+        return None
+    path = worker.relative_to_root(args.text_file, args.root.resolve(), "source input")
+    if path.suffix.lower() not in {".txt", ".md", ".markdown"}:
+        return None
+    raw = path.read_bytes()
+    body = raw.decode("utf-8-sig").strip()
+    if body and not worker.source_derived_text_title(body) and not worker.existing_input_bundle(args.root.resolve(), f"user_provided_text:{worker.sha256_bytes(raw)}"):
+        return {"status": "needs_input", "action": "provide_title",
+                "message": "請按內容擬一個簡短標題，再用 --title 重新開始。",
+                "rerun": [sys.executable, "-B", *sys.argv, "--title", "<標題>"]}
+    return None
+
+
 def start(args):
     root = args.root.resolve()
+    title_request = text_title_request(args)
+    if title_request:
+        return title_request
     # Extension-based routing is explicit; no PDF/video/OCR summary masquerades as text.
     kind = "url" if args.url else "image" if args.image_file else "text"
     if kind == "text" and args.text_file.suffix.lower() not in {".txt", ".md", ".markdown"}:
@@ -3373,6 +3412,7 @@ def main():
     parser.add_argument("--root", type=Path, default=ROOT)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("schema")
+    commands.add_parser("clear-stale-lock")
     begin = commands.add_parser("start")
     inputs = begin.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--url")
@@ -3425,6 +3465,11 @@ def main():
     args = parser.parse_args()
     root = args.root.resolve()
     try:
+        if args.command == "start":
+            title_request = text_title_request(args)
+            if title_request:
+                print(json.dumps(title_request, ensure_ascii=False, indent=2))
+                return 0
         bind_process_vault(root)
         if args.command not in {"schema", "inspect", "check-plan", "check-infographic-plan"} and not (args.command == "rebind-recovery" and not args.apply):
             assert_management_idle(root)
@@ -3445,6 +3490,8 @@ def main():
             with exclusive(root):
                 if args.command == "start":
                     result = start(args)
+                elif args.command == "clear-stale-lock":
+                    result = vault_adapter.clear_stale_write_lock(vault_dir(root))
                 elif args.command == "advance":
                     result = advance(root, args.job_id, args.vault)
                 elif args.command == "add-infographic":

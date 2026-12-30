@@ -8,12 +8,12 @@
     {"key":"care","label":"維護","icon":"sync","situation":"維護知識庫","goal":"接續、核對、整理、更新","skills":["brain-resume","brain-check","brain-fix","brain-tidy","brain-update"]}
   ],
   "operations": {
-    "brain-url":{"icon":"link","short":"網址","label":"貼上文章、論文或影片的網址","placeholder":"https://","after":"完成後會出現在「知識成果」及「知識星雲」。"},
-    "brain-text":{"icon":"list","short":"貼上全文","label":"貼上完整文字","placeholder":"把整篇文字貼在這裏","after":"完成後會出現在「知識成果」及「知識星雲」。"},
-    "brain-image":{"icon":"image","short":"一張圖片","label":"補充說明（可留空）","placeholder":"可以寫圖片的作者或出處","after":"可以在這裏加入圖片，或到 AI 對話才附上。"},
+    "brain-url":{"icon":"link","short":"網址","label":"貼上文章、論文或影片的網址","placeholder":"https://","after":"完成後會出現在「知識成果」及「知識星雲」。","home":{"button":"存入知識庫"}},
+    "brain-text":{"icon":"list","short":"貼上全文","label":"貼上完整文字","placeholder":"把整篇文字貼在這裏","after":"完成後會出現在「知識成果」及「知識星雲」。","home":{"button":"存入知識庫"}},
+    "brain-image":{"icon":"image","short":"一張圖片","label":"補充說明（可留空）","placeholder":"可以寫圖片的作者或出處","after":"可以在這裏加入圖片，或到 AI 對話才附上。","home":{"button":"存入知識庫"}},
     "brain-grow":{"icon":"filter","short":"先評估值不值得收","label":"貼上來源的網址或名稱","placeholder":"還未決定要不要保存的來源","after":"AI 先告訴你值不值得收，適合才正式保存。"},
-    "brain-ask":{"icon":"bolt","short":"快答，不保存","label":"寫下問題","placeholder":"例如：我存過哪些關於這個主題的文章？","after":"AI 在對話直接回答並附出處，不會保存。"},
-    "brain-think":{"icon":"bulb","short":"深入想，保存紀錄","label":"寫下你想弄清楚的問題","placeholder":"例如：這個做法在甚麼情況下不成立？","after":"完成後會出現在「思考紀錄」。"},
+    "brain-ask":{"icon":"bolt","short":"快答，不保存","label":"寫下問題","placeholder":"例如：我存過哪些關於這個主題的文章？","after":"答案和出處會出現在這裏，不會存入知識庫。","home":{"button":"直接回答"}},
+    "brain-think":{"icon":"bulb","short":"深入想，保存紀錄","label":"寫下你想弄清楚的問題","placeholder":"例如：這個做法在甚麼情況下不成立？","after":"完成後會出現在「思考紀錄」。","home":{"button":"深入想"}},
     "brain-research":{"icon":"target","short":"長期研究一個主題","label":"想研究的主題（可留空，先看現有主題）","placeholder":"例如：介面設計的新做法","after":"AI 先列出現有主題，再由你決定。"},
     "brain-create":{"icon":"pen","short":"報告、比較或創作","label":"想做甚麼成品、給誰看","placeholder":"例如：給管理層看的一頁報告，比較三種做法","after":"成品在 AI 對話交給你，不會自動存入知識庫。"},
     "brain-infographic":{"icon":"image","short":"為文章製資訊圖","label":"找出那篇文章，按一下選用","placeholder":"輸入標題的幾個字","after":"完成後，資訊圖會出現在那篇文章的閱讀頁。"},

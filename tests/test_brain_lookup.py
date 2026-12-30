@@ -149,6 +149,29 @@ class BrainLookupTests(unittest.TestCase):
     def lookup(self, question="AI 瓶頸 判斷 驗證", *extra):
         return run_lookup("--workspace", str(self.workspace), "--question", question, "--json", *extra, cwd=self.elsewhere)
 
+    def test_locked_pack_removes_paths_and_preserves_the_regular_result(self):
+        sys.path.insert(0, str(REPO_ROOT))
+        from tools import brain_lookup
+        original = brain_lookup.lookup(self.workspace, "AI 瓶頸 判斷 驗證")
+        before = json.dumps(original, ensure_ascii=False)
+        packet, files = brain_lookup.locked_pack(original, self.workspace / "vault")
+        self.assertEqual(before, json.dumps(original, ensure_ascii=False))
+        encoded = json.dumps(packet, ensure_ascii=False)
+        self.assertNotIn(str(self.workspace), encoded)
+        self.assertNotIn(':\\\\', encoded)
+        self.assertNotIn('file:', encoded.lower())
+        candidate = packet['candidates'][0]
+        self.assertEqual(files[candidate['note_file']], Path(original['candidates'][0]['source_note_path']))
+        local_url = json.loads(before)
+        local_url['candidates'][0]['source_url'] = r'C:\private\note.md'
+        local_url['candidates'][0]['summary'] = '輸入 /brain-think 或讀 C:/tools/a.md；' + str(self.workspace / 'vault' / 'x.md')
+        kept = brain_lookup.locked_pack(local_url, self.workspace / 'vault')[0]['candidates'][0]['summary']
+        self.assertIn('輸入 /brain-think 或讀 C:/tools/a.md；[知識庫]', kept)
+        self.assertNotIn(str(self.workspace), kept)
+        self.assertNotIn('source_url', brain_lookup.locked_pack(local_url, self.workspace / 'vault')[0]['candidates'][0])
+        for i in (0, 1, 2, 5, 6):
+            self.assertEqual(packet['answer_rules'][i], original['answer_rules'][i])
+
     def test_returns_absolute_existing_paths_and_excerpts(self):
         code, result = self.lookup()
         self.assertEqual(code, 0)

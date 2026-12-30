@@ -53,6 +53,43 @@ ANSWER_RULES = [
     "用戶要求存入、入庫、修訂或保存思考時，不執行任何寫入命令，只回覆 `$brain-think <問題>`（Claude Code 為 `/brain-think`）等命令，並請用戶回到知識庫工作區執行。",
 ]
 
+LOCKED_RULES = list(ANSWER_RULES)
+LOCKED_RULES[3] = "引用時只用方括號包住來源編號，例如 [來源編號]。"
+LOCKED_RULES[4] = "摘錄只是片段；需要更多內容時，只可讀取資料夾內所列的 note_file。"
+LOCKED_RULES[7] = "用戶要求存入、入庫、修訂或保存思考時，只用一句說明：快答不會保存，深入思考可以保存。"
+
+
+def locked_pack(result: dict[str, Any], vault: Path) -> tuple[dict[str, Any], dict[str, Path]]:
+    """Prepare only selected notes and path-free material for a locked runner."""
+    roots = [Path(vault).resolve(), Path(str(result.get("workspace_root") or vault)).resolve()]
+    places = sorted({form for root in roots for form in (root.as_uri(), str(root), root.as_posix())}, key=len, reverse=True)
+
+    def clean(value):
+        if isinstance(value, dict):
+            return {k: clean(v) for k, v in value.items()
+                    if k not in {"workspace_root", "vault", "path"} and not k.endswith("_path")
+                    and not (k.endswith("_url") and isinstance(v, str) and re.match(r"(?i)(?:file:|[a-z]:[\\/]|\\\\|/)", v.strip()))}
+        if isinstance(value, list):
+            return [clean(item) for item in value]
+        if isinstance(value, str):
+            for place in places:  # only this knowledge base's own location; other paths and /commands are part of the material
+                value = re.sub(re.escape(place), "[知識庫]", value, flags=re.IGNORECASE)
+        return value
+
+    packet = clean(result)
+    packet["answer_rules"] = list(LOCKED_RULES)
+    files: dict[str, Path] = {}
+    for index, (original, candidate) in enumerate(zip(result.get("candidates", []), packet.get("candidates", [])), 1):
+        path = Path(original.get("source_note_path") or "")
+        if path.is_file() and inside(path, vault):
+            safe_id = re.sub(r"[^\w.-]+", "-", str(original.get("source_id") or index)).strip(".-") or str(index)
+            name = f"note-{safe_id}.md"
+            if name in files:
+                name = f"note-{safe_id}-{index}.md"
+            candidate["note_file"] = name
+            files[name] = path
+    return packet, files
+
 
 def workspace_root_from_file() -> Path:
     return CODE_ROOT

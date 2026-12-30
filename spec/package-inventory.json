@@ -27,7 +27,8 @@
       "workspace/tools/",
       "workspace/docs/",
       "workspace/assets/"
-    ]
+    ],
+    "ingest_tools": ["workspace/tools/draft_check_tool.py"]
   },
   "managed_root_files": ["brain.json"],
   "private_exclusions": [

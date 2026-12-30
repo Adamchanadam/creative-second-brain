@@ -10,8 +10,13 @@
 <div class="modes" data-glass="bar" role="group" aria-label="你現在的情況"><i class="thumb" data-glass="lens" aria-hidden="true"></i></div>
 <div class="field" data-glass="field"><span class="lead"></span><textarea id="wd-in" rows="1" spellcheck="false" aria-label="輸入內容"></textarea><button class="gb pic-choose" type="button" hidden>選圖片</button><input class="pic-input" type="file" accept="image/png,image/jpeg,image/webp" hidden><button class="ib xs clear" type="button" aria-label="清除" hidden></button></div>
 <button class="go" data-glass="tint" type="button"></button>
+<button class="gb ai-choice" data-glass="bar" type="button" aria-expanded="false" hidden></button>
+<button class="gb ask-return" data-glass="bar" type="button" hidden></button>
 <button class="gb all-open" data-glass="bar" type="button"></button>
-<div class="drop" hidden><div class="ways" role="group" aria-label="做法"></div><p class="seen" role="status" hidden></p><p class="pic-help" hidden>貼上、拖入，或選一張 PNG、JPEG 或 WebP 圖片</p><div class="pic-detail" hidden></div><div class="hits" hidden></div><div class="preview"></div><p class="after" role="status"></p><div class="pic-offline" hidden></div></div>
+<p class="input-verdict" id="input-verdict" role="status"></p>
+<p class="service-note" role="status" hidden></p>
+<div class="ai-list drop" hidden><h2>選擇 AI</h2><p class="ai-intro">背景作答及星之搖籃都用你選的這一個，只用你已登入的帳戶。</p><div class="ai-rows"></div><a class="ai-setup-link" href="@@BASE@@nebula.html#ai-setup">重新偵測或停用</a><p class="ai-error" role="status"></p></div>
+<div class="drop command-drop" hidden><div class="ways" role="group" aria-label="做法"></div><label class="text-title" hidden>標題（可留空）<input type="text"></label><p class="seen" role="status" hidden></p><p class="pic-help" hidden>貼上、拖入，或選一張 PNG、JPEG 或 WebP 圖片</p><div class="pic-detail" hidden></div><div class="hits" hidden></div><div class="preview"></div><button class="gb copy-secondary" type="button" hidden>複製</button><p class="after" role="status"></p><div class="pic-offline" hidden></div></div>
 </section>
 <section class="pane queue" data-glass="panel" aria-label="先處理"><header><h2>先處理</h2><button class="scope" type="button" hidden></button></header><div class="gaps" role="group" aria-label="缺口類型"></div><div class="rows"></div></section>
 <canvas id="wd-sky" tabindex="-1" aria-hidden="true"></canvas>

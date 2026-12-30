@@ -6,7 +6,7 @@
       $('.deep').href = sel ? star(sel) : focus >= 0 ? star(at.get(G[focus].id)) : OP + 'nebula.html';
       $('.key').replaceChildren(...[['', '未思考的文章'], ['used', '已思考'], ['split', '有分歧']].map(([c, t]) => el('li', {}, el('i', { className: 'mk ' + c }), t)));
     };
-    if (!N.length) $('.space').append(el('div', { className: 'empty-map' }, el('p', { textContent: '還沒有存入任何內容。' }), gb('save', '存入第一篇', '', () => openBar('save'))));
+    if (!N.length) $('.space').append(el('div', { className: 'empty-map' }, el('p', { textContent: '存入後會在這裏顯示。' }), gb('save', '存入第一篇', '', () => openBar('save'))));
     const gl = new URLSearchParams(location.search).has('no-gpu') ? null : canvas.getContext('webgl', { alpha: false, antialias: false, powerPreference: 'high-performance' });
     const none = () => { canvas.hidden = true; $('.nogl').hidden = false; $('.zoom').hidden = true; face($('.back'), 'back', '全部主題', '看回全部主題').onclick = () => setFocus(-1); face($('.deep'), 'star', '在知識星雲打開', '離開首頁，去知識星雲的同一位置'); aim = title; title(); return { hits: [], gpu: false }; };
     if (!gl) return none();
@@ -54,7 +54,7 @@ void main(){vec2 at=gl_FragCoord.xy,p=at-g.xy;float d=sd(p),s=m.w;
     const rgb = v => { v = v.trim() || '#fff'; if (!inks.has(v)) { ink.fillStyle = v; ink.fillRect(0, 0, 1, 1); inks.set(v, [...ink.getImageData(0, 0, 1, 1).data].slice(0, 3).map(x => x / 255)); } return inks.get(v); };
     const listPanes = () => { panes = [...document.querySelectorAll('[data-glass]')].map(e => ({ e, k: e.dataset.glass })).sort((a, b) => RANK.indexOf(a.k) - RANK.indexOf(b.k)); toneAt = 0; };
     const drawGlass = now => {
-      if (now - toneAt > 160) { toneAt = now; for (const o of panes) { const c = getComputedStyle(o.e); o.show = c.visibility !== 'hidden' && !!o.e.getClientRects().length; o.rad = parseFloat(c.borderTopLeftRadius) || 0; o.tone = rgb(c.getPropertyValue('--t')); o.fill = +c.getPropertyValue('--fill') || 0; } }
+      if (state.reduced || now - toneAt > 160) { toneAt = now; for (const o of panes) { const c = getComputedStyle(o.e); o.show = c.visibility !== 'hidden' && !!o.e.getClientRects().length; o.rad = parseFloat(c.borderTopLeftRadius) || 0; o.tone = rgb(c.getPropertyValue('--t')); o.fill = +c.getPropertyValue('--fill') || 0; } }
       gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.useProgram(glassP); gl.bindBuffer(gl.ARRAY_BUFFER, quad); const a = attr(glassP, 'p'); gl.vertexAttribPointer(a, 2, gl.FLOAT, false, 0, 0); gl.enableVertexAttribArray(a);
       [['sharp', full], ['soft', fogA], ['deep', fogB]].forEach(([k, t], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t.tex); gl.uniform1i(loc(glassP, k), i); }); gl.uniform2f(loc(glassP, 'r'), canvas.width, canvas.height);
       const R = canvas.getBoundingClientRect(), pt = state.point || [W * .3, -80];
@@ -194,6 +194,6 @@ void main(){vec2 at=gl_FragCoord.xy,p=at-g.xy;float d=sd(p),s=m.w;
     new ResizeObserver(() => { resize(); for (const t of tags.values()) t.w = 0; kick(); }).observe(space); addEventListener('resize', () => { resize(); kick(); }); new IntersectionObserver(es => { on = es[0].isIntersecting; kick(); }).observe(space); document.addEventListener('visibilitychange', kick);
     addEventListener('pointermove', e => { if (e.pointerType !== 'mouse') return; const r = canvas.getBoundingClientRect(); state.point = [e.clientX - r.left, e.clientY - r.top]; }, { passive: true }); document.addEventListener('pointerleave', () => { state.point = null; });
     listPanes(); resize();
-    return { listPanes, get fine() { return fine; }, get hits() { return hits; }, gpu: true, reset() { zoomK = 1; } };
+    return { listPanes, kick, get fine() { return fine; }, get hits() { return hits; }, gpu: true, reset() { zoomK = 1; } };
   })();
 

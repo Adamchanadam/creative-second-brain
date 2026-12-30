@@ -4,6 +4,7 @@ import argparse
 import copy
 import hashlib
 import html
+from html.parser import HTMLParser
 import json
 import os
 import posixpath
@@ -11,6 +12,8 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
+import time
 import unicodedata
 import urllib.request
 from urllib.parse import unquote
@@ -401,14 +404,45 @@ def slugify(value: str) -> str:
     return bounded_slug(value or "source")
 
 
+def normalize_web_title(title: str, share_title: str, site_name: str) -> str:
+    def comparable(value: str) -> str:
+        return "".join(char for char in value.casefold() if char.isalnum())
+    site = comparable(site_name)
+    if not site:
+        return title
+    if comparable(title) == site:
+        if comparable(share_title) in {"", site}:
+            return title
+        title = " ".join(share_title.split())
+    for match in re.finditer(r"\s*｜|\s+[|\\/·–—\-•](?=\s)", title):
+        if comparable(title[match.end():]) == site:  # a title may hold several separators; only a whole trailing site name goes
+            return title[:match.start()] or title
+    return title
+
+
+class _OpenGraphParser(HTMLParser):
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.values = {}
+
+    def handle_starttag(self, tag, attrs):
+        if tag.casefold() == "meta":
+            fields = {key.casefold(): value for key, value in attrs if key}
+            key = (fields.get("property") or fields.get("name") or "").casefold()
+            if key in {"og:title", "og:site_name"} and fields.get("content"):
+                self.values.setdefault(key, fields["content"])
+
+
 def extract_title(raw_html: str) -> str:
+    parser = _OpenGraphParser()
+    parser.feed(raw_html)
     h1 = re.search(r"<h1[^>]*>(.*?)</h1>", raw_html, flags=re.I | re.S)
     if h1:
-        return clean_text(h1.group(1)).strip()
-    title = re.search(r"<title[^>]*>(.*?)</title>", raw_html, flags=re.I | re.S)
-    if title:
-        return clean_text(title.group(1)).split("|")[0].strip()
-    return "Untitled source"
+        title = clean_text(h1.group(1)).strip()
+    else:
+        match = re.search(r"<title[^>]*>(.*?)</title>", raw_html, flags=re.I | re.S)
+        title = clean_text(match.group(1)).strip() if match else "Untitled source"
+    return normalize_web_title(title, parser.values.get("og:title", ""), parser.values.get("og:site_name", ""))
 
 
 def clean_text(raw_html: str) -> str:
@@ -3378,8 +3412,9 @@ _TEXT_TITLE_NAVIGATION = frozenset({
 
 
 def source_derived_text_title(canonical_body: str) -> str:
-    """Use the first meaningful retained line without inventing a source title."""
+    """Return the first meaningful line only when it looks like a title."""
     for line in canonical_body.splitlines():
+        heading = bool(re.match(r"^\s*#+\s+", line))
         candidate = line.strip("# ").strip()
         if not candidate or _TEXT_TITLE_MARKDOWN_IMAGE.fullmatch(candidate) or _TEXT_TITLE_HTML_IMAGE.fullmatch(candidate):
             continue
@@ -3388,8 +3423,21 @@ def source_derived_text_title(canonical_body: str) -> str:
         navigation_label = (markdown_link.group(1) if markdown_link else html_link.group(1) if html_link else candidate)
         if " ".join(navigation_label.split()).casefold() in _TEXT_TITLE_NAVIGATION:
             continue
+        if heading:
+            return candidate
+        chinese = len(re.findall(r"[\u3400-\u9fff]", candidate))
+        letters = sum(char.isalpha() for char in candidate)
+        bare = candidate.rstrip("」』”’\"')）】》 ")
+        sentence_ends = len(re.findall(r"[！？!?]+", bare)) + 2 * len(re.findall(r"。(?=.)", bare))
+        for match in re.finditer(r"\.(?=\s)", bare):
+            prefix = bare[:match.end()]
+            if not re.search(r"(?:\.{2,}|\d\.|(?-i:(?<!\w)[A-Z])\.|\b(?:[A-Za-z]\.){2,}|\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc|No|Vol|Ch|Fig|Inc|Ltd|Co|Corp|Jr|Sr)\.)$", prefix, re.I):
+                sentence_ends += 2
+        terminal_period = bare.endswith(".") and not re.search(r"(?:\.{2,}|\b(?:[A-Za-z]\.){2,}|\b(?:Mr|Mrs|Ms|Dr|Prof|St|vs|etc)\.)$", bare, re.I)
+        if bare.endswith(("。", "；")) or terminal_period or sentence_ends >= 2 or (chinese > letters / 2 and len(candidate) > 40) or len(candidate) > 120:
+            return ""
         return candidate
-    return "User text"
+    return ""
 
 
 def command_accept_text(args: argparse.Namespace) -> int:
@@ -3404,16 +3452,18 @@ def command_accept_text(args: argparse.Namespace) -> int:
     except UnicodeDecodeError as exc:
         raise CompilerWorkerV2Error("text input must be UTF-8") from exc
     source_hash = sha256_bytes(source_bytes)
-    title = args.title or source_derived_text_title(canonical_body)
-    slug = output_slug(args.slug or slugify(title))
     source_identity = f"user_provided_text:{source_hash}"
-    representative_anchors = [
-        line.strip() for line in canonical_body.splitlines() if line.strip()
-    ][:8]
     existing = existing_input_bundle(root, source_identity)
     if existing:
         print(json.dumps(existing, ensure_ascii=False))
         return 0
+    title = args.title or source_derived_text_title(canonical_body)
+    if not title:
+        raise CompilerWorkerV2Error("text has no title; provide --title")
+    slug = output_slug(args.slug or slugify(title))
+    representative_anchors = [
+        line.strip() for line in canonical_body.splitlines() if line.strip()
+    ][:8]
     job = ensure_accepted_job(
         root=root,
         job_id=args.job_id,
@@ -3886,6 +3936,18 @@ def command_accept_url(args: argparse.Namespace) -> int:
             if acquisition["status"] == "captured":
                 raw_api_bytes = (json.dumps(acquisition["raw_response"], ensure_ascii=False, indent=2) + "\n").encode("utf-8")
                 canonical_body, extracted_title, status, content_type = acquisition["markdown"], acquisition["title"], 200, "text/markdown"
+                payload = acquisition["raw_response"]
+                data = payload.get("data") if isinstance(payload.get("data"), dict) else {}
+                results = payload.get("results") or []
+                item = results[0] if results and isinstance(results[0], dict) else {}
+                metadata = {**item, **data,
+                            **(item.get("metadata") if isinstance(item.get("metadata"), dict) else {}),
+                            **(data.get("metadata") if isinstance(data.get("metadata"), dict) else {})}
+                def shared(*names: str) -> str:  # a page that repeats a tag is returned as a list
+                    value = next((metadata[name] for name in names if metadata.get(name)), "")
+                    return str(value[0] if isinstance(value, list) else value)
+                if not args.title:
+                    extracted_title = normalize_web_title(extracted_title, shared("og:title", "ogTitle"), shared("og:site_name", "ogSiteName"))
                 final_url = normalize_url(acquisition["response_url"])
                 capture_proof = {"capture_provider": acquisition["provider"], "api_capture_path": "source_capture_api.json", "api_capture_sha256": sha256_bytes(raw_api_bytes)}
             elif acquisition["status"] == "fallback_required":
@@ -5419,12 +5481,14 @@ def run_json_subprocess(command: list[str], cwd: Path, label: str) -> dict[str, 
         encoding="utf-8",
         errors="replace",
         check=False,
+        env={**os.environ, "PYTHONUTF8": "1"},  # the answer is read as UTF-8, so the child must write it that way on every machine
     )
     try:
         payload = json.loads(completed.stdout)
     except json.JSONDecodeError as exc:
         raise CompilerWorkerV2Error(
-            f"{label} returned invalid JSON: {completed.stderr.strip() or completed.stdout.strip()}"
+            f"{label} returned invalid JSON: {completed.stderr.strip() or completed.stdout.strip()}",
+            diagnostic={"rehearsal_unavailable": True},
         ) from exc
     if completed.returncode != 0:
         reason = (
@@ -5434,7 +5498,7 @@ def run_json_subprocess(command: list[str], cwd: Path, label: str) -> dict[str, 
             or payload.get("write_block_reason")
             or json.dumps(payload, ensure_ascii=False)
         )
-        raise CompilerWorkerV2Error(f"{label} failed: {reason}")
+        raise CompilerWorkerV2Error(f"{label} failed: {reason}", diagnostic=payload)
     return payload
 
 
@@ -6491,7 +6555,7 @@ def audit_outcome_reader_quality(
     if summary.get("status") != "ready":
         raise CompilerWorkerV2Error(
             "outcome reader-quality audit failed before completion receipt: "
-            + reader_quality_failure_reason(summary)
+            + reader_quality_failure_reason(summary), diagnostic={**summary, "pages": audit.get("pages") or []}
         )
     return summary
 
@@ -8071,6 +8135,7 @@ def run_infographic_visual_qc(image: Path) -> dict[str, Any]:
         encoding="utf-8",
         errors="replace",
         check=False,
+        env={**os.environ, "PYTHONUTF8": "1"},  # the answer is read as UTF-8, so the child must write it that way on every machine
     )
     try:
         payload = json.loads(completed.stdout)
@@ -11235,6 +11300,128 @@ def command_imagegen_invalidate(args: argparse.Namespace) -> int:
         "write_performed": True,
     }, ensure_ascii=False))
     return 0
+
+
+def rehearsal_registry_fingerprint(vault: Path) -> dict[str, str | None]:
+    return {name: sha256_bytes(path.read_bytes()) if path.is_file() else None
+            for name in ("sources.jsonl", "knowledge_points.jsonl", "relations.jsonl")
+            for path in [vault / "_registry" / name]}
+
+
+def rehearsal_tool_fingerprint() -> dict[str, str]:
+    directory = Path(__file__).resolve().parent
+    return {name: sha256_bytes((directory / name).read_bytes()) for name in
+            ("ingest_rail.py", "obsidian_vault_adapter.py", "compiler_worker_v2.py")}
+
+
+def _rehearsal_error_lines(stage: str, exc: CompilerWorkerV2Error) -> list[str]:
+    payload = exc.diagnostic if isinstance(exc.diagnostic, dict) else {}
+    details = []
+    preflight = payload.get("preflight") if isinstance(payload.get("preflight"), dict) else {}
+    for issue in (preflight.get("issues") or payload.get("issues") or []):
+        if isinstance(issue, dict):
+            details.append(f"{issue.get('code', 'issue')}: {issue.get('missing_or_invalid') or issue.get('message') or ''}")
+        else:
+            details.append(str(issue))
+    if stage == "audit":
+        pages = [payload.get("current_page"), *(payload.get("review_pages") or []), *(payload.get("pages") or [])]
+        for page in pages:
+            if isinstance(page, dict):
+                for category, entries in (page.get("issues") or {}).items():
+                    details.extend(f"{category}: {entry}" for entry in entries)
+                for category, entries in page.items():
+                    if (category.endswith("_issues") or category in {"missing_required_texts", "internal_language_risks"}) and isinstance(entries, list):
+                        details.extend(f"{category}: {entry}" for entry in entries)
+        for area in ("index", "portal"):
+            section = payload.get(area) or {}
+            if isinstance(section, dict):
+                details.extend(f"{area}: {entry}" for entry in section.get("issues") or [])
+        details.extend(str(item) for item in payload.get("blocked_reasons") or [])
+    if not details:
+        details = [str(payload.get("message") or payload.get("reason") or payload.get("write_block_reason") or "operation did not pass")] if payload else [str(exc)]
+    return [f"rehearsal_blocked: {stage}: {detail}; revise the draft and retry" for detail in dict.fromkeys(details)]
+
+
+REHEARSAL_PREFIX = "csb-reh-"
+
+
+def remove_abandoned_rehearsals() -> None:
+    """A rehearsal that was killed leaves a copy of the user's notes behind: remove it once its process is gone, or after an hour."""
+    try:
+        from .obsidian_vault_adapter import _process_exists
+    except ImportError:
+        from obsidian_vault_adapter import _process_exists
+    for folder in Path(tempfile.gettempdir()).glob(REHEARSAL_PREFIX + "*"):
+        try:
+            owner = re.match(re.escape(REHEARSAL_PREFIX) + r"(\d+)-", folder.name)
+            gone = owner is not None and _process_exists(int(owner[1])) is False
+            if folder.is_dir() and not folder.is_symlink() and (gone or time.time() - folder.stat().st_mtime > 3600):
+                shutil.rmtree(folder)
+        except OSError:
+            continue
+
+
+def rehearse_project(root: Path, vault: Path, package: Path, kp: dict[str, Any]) -> None:
+    """Run the first-intake writer and reader checks in a disposable workspace."""
+    stage = "setup"
+    remove_abandoned_rehearsals()
+    try:
+        with tempfile.TemporaryDirectory(prefix=f"{REHEARSAL_PREFIX}{os.getpid()}-") as folder:
+            temporary = Path(folder).resolve()
+            if Path(folder).is_symlink() or temporary.parent != Path(tempfile.gettempdir()).resolve():
+                raise OSError("temporary workspace location cannot be verified")
+            try:
+                vault_relative = vault.resolve().relative_to(root.resolve())
+            except ValueError:
+                vault_relative = Path("vault")
+            if vault_relative == Path("."):
+                raise OSError("vault cannot be the workspace root")
+            temp_vault = temporary / vault_relative
+            temp_package = temporary / package.resolve().relative_to(root.resolve())
+            config_path = root / "brain.json"
+            config = read_json(config_path) if config_path.is_file() else {}
+            config["vault"] = vault_relative.as_posix()
+            write_json(temporary / "brain.json", config)
+
+            def vault_ignore(directory, names):
+                if any((Path(directory) / name).is_symlink() for name in names):
+                    raise OSError("vault contains a symbolic link that cannot be safely copied")
+                return {name for name in names if
+                        ((Path(directory) / name).is_dir() and name in {"outcome-pages", "thinking", "assets", ".obsidian", ".reader"}) or
+                        ((Path(directory) / name).is_file() and Path(name).suffix.lower() not in {".md", ".json", ".jsonl", ".base"})}
+
+            def package_ignore(directory, names):
+                if any((Path(directory) / name).is_symlink() for name in names):
+                    raise OSError("package contains a symbolic link that cannot be safely copied")
+                return {name for name in names if name.startswith("completion_receipt") or name == "candidate_receipts"}
+
+            if vault.is_dir():
+                shutil.copytree(vault, temp_vault, ignore=vault_ignore)
+            else:
+                temp_vault.mkdir(parents=True)
+            temp_package.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copytree(package, temp_package, ignore=package_ignore)
+            stage = "write"
+            source_slice = project_source_slice(kp, temp_package)
+            adapter_result = write_vault_and_readback(root=temporary, vault=temp_vault, source_slice=source_slice,
+                                                     knowledge_point_ids=knowledge_package_point_ids(kp), write=True)
+            if adapter_result.get("source_identity") != kp["source"].get("source_identity"):
+                raise CompilerWorkerV2Error("Obsidian readback source identity mismatch")
+            source_id = str(kp["source"]["source_id"])
+            stage = "concept"
+            graph = project_concept_graph_for_sources(temp_vault, {source_id})
+            if graph.get("status") != "ready":
+                raise CompilerWorkerV2Error("concept graph projection did not pass readback")
+            stage = "outcome"
+            generate_incremental_outcome(temporary, temp_vault, source_id)
+            stage = "audit"
+            audit_outcome_reader_quality(temporary, temp_vault, source_id)
+    except CompilerWorkerV2Error as exc:
+        if stage == "setup" or (isinstance(exc.diagnostic, dict) and exc.diagnostic.get("rehearsal_unavailable")):
+            raise CompilerWorkerV2Error(f"rehearsal_unavailable: {stage}: {str(exc).splitlines()[0]}") from exc
+        raise CompilerWorkerV2Error("\n".join(_rehearsal_error_lines(stage, exc))) from exc
+    except Exception as exc:
+        raise CompilerWorkerV2Error(f"rehearsal_unavailable: {stage}: {type(exc).__name__}: {exc}") from exc
 
 
 def command_project(args: argparse.Namespace) -> int:

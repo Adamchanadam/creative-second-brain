@@ -29,6 +29,10 @@ FAKE = Path(__file__).resolve().parent / 'cradle_fake_claude.py'
 FAKE_CODEX = Path(__file__).resolve().parent / 'cradle_fake_codex.py'
 import cradle_fixture as fixture_module
 TOOLS = ['Edit', 'Glob', 'Grep', 'Read', 'Write']
+def ask_lane(store):
+    return store.lanes["ask"]
+
+
 def generation_after(steps=1):
     prefix, current = server_module.SERVICE_GENERATION.rsplit('-v', 1)
     return prefix + '-v' + str(int(current) + steps)
@@ -238,8 +242,8 @@ class RequestTests(CradleCase):
         self.assertEqual(self.api('GET', '/api/cradle/jobs/CJ-20260101-0001')[1], {'error': '沒有此孕育工作。'})
         self.assertEqual(self.api('GET', '/api/cradle/jobs/nope')[0], 404)
         self.assertEqual(self.api('POST', '/api/cradle/jobs/CJ-20260101-0001/retry', b'')[0], 404)
-        self.assertEqual(self.api('GET', '/api/cradle/jobs')[1], {'jobs': [], 'active': 0, 'awaiting_pick': 0,
-                                                              'runner': {'name': 'claude', 'label': 'Claude Code', 'ready': None}})
+        self.assertEqual(self.api('GET', '/api/cradle/jobs')[1], {'jobs': [], 'active': 0, 'ahead': 0, 'awaiting_pick': 0,
+                                                              'runner': {'name': 'claude', 'label': 'Claude Code', 'ready': None, 'reason': None}})
         self.assertFalse((self.root / '.reader-runtime' / 'cradle' / 'jobs').exists())  # nothing was accepted, so no job folder was created
 
     def test_constructing_a_server_creates_no_runtime_folder(self):
@@ -269,6 +273,292 @@ class RequestTests(CradleCase):
         self.assertEqual(status, 500)
         self.assertEqual(list(outside.iterdir()), [])
         os.rmdir(link) if os.name == 'nt' else link.unlink()
+
+
+class QuickAnswerTests(CradleCase):
+    def make_ask(self, question='自動灌溉？'):
+        status, data = self.api('POST', '/api/cradle/jobs', {'kind':'ask', 'question':question})
+        self.assertEqual(status, 202, data)
+        return data['job_id']
+
+    def material(self):
+        note = self.vault / self.notes[0]
+        return {'status':'ready', 'question':'自動灌溉？', 'workspace_root':str(self.root), 'vault':str(self.vault),
+                'answer_rules':list(cradle.brain_lookup.ANSWER_RULES), 'candidates':[{'source_id':'SRC-1', 'title':'測試來源',
+                'source_note_path':str(note), 'summary':'測試內容', 'knowledge_points':[], 'evidence_snippets':[]}]}
+
+    def queued_ask(self):
+        with patch.object(self.server.cradle, '_ensure_worker'):
+            return self.make_ask()
+
+    def test_r1_two_cancels_are_idempotent(self):
+        store = self.server.cradle
+        job_id = self.queued_ask()
+        barrier = threading.Barrier(2)
+        class Process:
+            def kill(self): barrier.wait(2)
+        with store.lock:
+            job = store.jobs[job_id]; job['status'] = 'running'
+            ask_lane(store)["proc"], ask_lane(store)["proc_job"] = Process(), job_id
+        results = []
+        def cancel():
+            try: results.append(store.cancel(job_id))
+            except Exception as e: results.append(e)
+        threads = [threading.Thread(target=cancel) for _ in range(2)]
+        for t in threads: t.start()
+        for t in threads: t.join(3)
+        ask_lane(store)["proc"] = ask_lane(store)["proc_job"] = None
+        self.assertTrue(all(not t.is_alive() for t in threads))
+        self.assertEqual(results, [{'job':None}, {'job':None}])
+        self.assertFalse(self.folder(job_id).exists())
+        self.assertEqual(self.api('POST', f'/api/cradle/jobs/{job_id}/cancel', b''), (200, {'job':None}))
+
+    def test_r2_create_and_clear_recheck_after_wait(self):
+        store = self.server.cradle
+        for action in ('create', 'clear'):
+            job_id = self.queued_ask()
+            with store.lock:
+                job = store.jobs[job_id]; job['status'] = 'done'; ask_lane(store)["working"] = job_id
+            def finished(*args):
+                ask_lane(store)["working"] = None; store._remove_ask(job)
+            with patch.object(store.cond, 'wait', side_effect=finished), patch.object(store, '_ensure_worker'):
+                result = store.create({'kind':'ask','question':'新問題'}) if action == 'create' else store.clear_ask()
+            if action == 'create':
+                self.assertIn('job_id', result)
+                store.cancel(result['job_id'])
+            else: self.assertEqual(result, {'job':None})
+
+    def test_r2_waits_for_cancel_and_rejects_a_new_active_question(self):
+        store = self.server.cradle
+        for replacement in (False, True):
+            job_id = self.queued_ask(); job = store.jobs[job_id]
+            job.update(status='running', cancel_requested=True); ask_lane(store)["working"] = job_id
+            def finished(*args):
+                ask_lane(store)["working"] = None; store._remove_ask(job)
+                if replacement:
+                    other = dict(job, job_id='CJ-20260101-9999', status='queued', cancel_requested=False)
+                    store.jobs[other['job_id']] = other
+            with patch.object(store.cond, 'wait', side_effect=finished), patch.object(store, '_ensure_worker'):
+                if replacement:
+                    with self.assertRaises(cradle.CradleError) as caught: store.create({'kind':'ask','question':'新'})
+                    self.assertEqual(caught.exception.status, 409)
+                    del store.jobs['CJ-20260101-9999']
+                else:
+                    created = store.create({'kind':'ask','question':'新'})
+                    store.cancel(created['job_id'])
+
+    def test_r3_failed_take_restores_queue_and_working(self):
+        store = self.server.cradle; job_id = self.queued_ask(); job = store.jobs[job_id]; before = dict(job)
+        with patch.object(store, '_save_locked', side_effect=OSError('short write')):
+            with self.assertRaises(OSError): store._take("ask")
+        self.assertEqual(job, before)
+        self.assertIsNone(ask_lane(store)["working"])
+        self.assertIs(store._take("ask"), job)
+        with store.lock: ask_lane(store)["working"] = None; job['status'] = 'queued'
+
+    def test_r3_wait_is_bounded(self):
+        store = self.server.cradle; job_id = self.queued_ask(); job = store.jobs[job_id]
+        with store.lock: job['status'] = 'done'; ask_lane(store)["working"] = job_id
+        with patch.object(cradle.time, 'monotonic', side_effect=[0, 31]), patch.object(store.cond, 'wait', side_effect=lambda *a: ask_lane(store).__setitem__('working', None)):
+            with self.assertRaises(cradle.CradleError) as caught: store.clear_ask()
+        self.assertEqual((caught.exception.status, caught.exception.message), (409, '快答仍在結束，請稍後再試。'))
+        ask_lane(store)["working"] = None
+
+    def test_r4_rechecks_limits_and_closing_after_wait(self):
+        store = self.server.cradle
+        for mode in ('closing', 'retiring', 'limit'):
+            job_id = self.queued_ask(); job = store.jobs[job_id]
+            with store.lock: job['status'] = 'done'; ask_lane(store)["working"] = job_id
+            def changed(*args):
+                ask_lane(store)["working"] = None
+                if mode == 'closing': store.closing = True
+                elif mode == 'retiring': store.server.retiring = True
+            with patch.object(store.cond, 'wait', side_effect=changed), patch.object(store, 'busy', side_effect=([0, 10] if mode == 'limit' else [0, 0])):
+                with self.assertRaises(cradle.CradleError) as caught: store.create({'kind':'ask','question':'新'})
+            self.assertEqual(caught.exception.status, 409)
+            store.closing = False; store.server.retiring = False; store._remove_ask(job)
+
+    def test_r5_retry_uses_current_runner_and_repeats_lookup(self):
+        store = self.server.cradle; job_id = self.queued_ask(); job = store.jobs[job_id]
+        job.update(status='failed', next='answer', error={'code':'lookup_failed', 'retryable':True})
+        self.settings(runner=None)
+        with self.assertRaises(cradle.CradleError) as caught: store.retry(job_id)
+        self.assertEqual(caught.exception.status, 409)
+        self.settings(runner='codex')
+        with patch.object(store, '_ensure_worker'): store.retry(job_id)
+        self.assertEqual((job['next'], job['runner']), ('lookup', 'codex'))
+
+    def test_r6_completed_cancel_is_neutral(self):
+        store = self.server.cradle; job_id = self.queued_ask(); store.jobs[job_id]['status'] = 'done'
+        status, data = self.api('POST', f'/api/cradle/jobs/{job_id}/cancel', b'')
+        self.assertEqual((status, data['error']), (409, '這條快答已經完成。'))
+
+    def test_r7_runner_reason(self):
+        store = self.server.cradle
+        with patch.object(store, '_start_detection'):
+            store.runner_state['runners'] = [{'name':'claude','ready':False,'reason':'尚未登入'}]
+            self.assertEqual(store.summaries()['runner']['reason'], '尚未登入')
+
+    def test_r9_question_limit(self):
+        store = self.server.cradle
+        self.assertEqual(len(store.validate_request({'kind':'ask','question':'x'*1900})['question']), 1900)
+        with self.assertRaises(cradle.CradleError): store.validate_request({'kind':'ask','question':'x'*1901})
+
+    def test_answers_with_each_fake_and_never_changes_the_vault(self):
+        import hashlib
+        def hashes():
+            return {p.relative_to(self.vault).as_posix():hashlib.sha256(p.read_bytes()).hexdigest() for p in self.vault.rglob('*') if p.is_file()}
+        (self.vault / 'outcome-pages' / 'SRC-1_outcome.html').write_text('<p>測試</p>', encoding='utf-8')
+        before = hashes()
+        for runner in ('claude', 'codex'):
+            self.settings(runner=runner)
+            with patch.object(cradle.brain_lookup, 'lookup', return_value=self.material()):
+                job_id = self.make_ask()
+                job = self.wait(job_id, 'done', 'failed')
+            self.assertEqual(job['status'], 'done', job.get('error'))
+            self.assertEqual(job['result']['status'], 'answered')
+            self.assertEqual(job['result']['sources'][0]['id'], 'SRC-1')
+            self.assertEqual(job['result']['sources'][0]['href'], '/vault/outcome-pages/SRC-1_outcome.html')
+            self.assertEqual(hashes(), before)
+            listing = self.api('GET', '/api/cradle/jobs')[1]
+            self.assertEqual((listing['jobs'], listing['active'], listing['ahead']), ([], 0, 0))
+            self.assertEqual(self.api('POST', '/api/cradle/ask/clear', b'')[0], 200)
+            self.assertFalse(self.folder(job_id).exists())
+
+    def test_no_material_and_lookup_error(self):
+        for value, expected in [({'status':'no_material'}, 'done'), ({'status':'error','message':'technical'}, 'failed')]:
+            with patch.object(cradle.brain_lookup, 'lookup', return_value=value):
+                job_id = self.make_ask()
+                job = self.wait(job_id, 'done', 'failed')
+            self.assertEqual(job['status'], expected)
+            self.assertFalse((self.folder(job_id) / 'runs').exists())
+            if expected == 'failed':
+                self.assertEqual((job['error']['code'], job['error']['detail']), ('lookup_failed', 'technical'))
+            else:
+                self.assertEqual(job['result'], {'status':'no_material'})
+
+    def test_active_answer_refuses_replacement_and_cancel_removes_it(self):
+        self.scenario('hang')
+        with patch.object(cradle.brain_lookup, 'lookup', return_value=self.material()):
+            job_id = self.make_ask()
+            self.wait_trace(lambda row: 'grandchild' in row)
+            self.assertEqual(self.api('POST', '/api/cradle/jobs', {'kind':'ask','question':'另一條'})[0], 409)
+            self.assertEqual(self.api('POST', '/api/cradle/ask/clear', b'')[0], 409)
+            self.assertEqual(self.api('POST', f'/api/cradle/jobs/{job_id}/cancel', b'')[0], 200)
+            self.assertFalse(self.folder(job_id).exists())
+            self.scenario('success')
+            self.assertEqual(self.wait(self.make_ask(), 'done', 'failed')['status'], 'done')
+
+    def test_failures_are_neutral_and_replacement_removes_only_the_quick_answer(self):
+        keep = self.post_job()
+        self.wait(keep, 'done')
+        cases = [('hang','timeout'), ('not-logged-in','not_logged_in'), ('usage-limit','usage_limit'),
+                 ('no-receipt','agent_failed'), ('unsafe-tools','unsafe_runner')]
+        with patch.object(cradle, 'ASK_TIMEOUT', 2), patch.object(cradle.brain_lookup, 'lookup', return_value=self.material()):
+            previous = None
+            for scenario, code in cases:
+                self.scenario(scenario)
+                job_id = self.make_ask()
+                if previous:
+                    self.assertFalse(self.folder(previous).exists())
+                job = self.wait(job_id, 'failed', timeout=30)
+                self.assertEqual(job['error']['code'], code)
+                self.assertNotIn('孕育', job['error']['message'])
+                self.assertNotIn('搖籃', job['error']['message'])
+                self.assertTrue(self.folder(keep).is_dir())
+                previous = job_id
+
+    def test_queue_position_and_invalid_requests(self):
+        self.scenario('hang')
+        first = self.post_job()
+        self.wait_trace(lambda row: 'grandchild' in row)
+        with patch.object(cradle.brain_lookup, 'lookup', return_value=self.material()):
+            job_id = self.make_ask()
+            self.wait_trace(lambda row: row['step'] == 'answer')  # its own lane: it runs beside the hanging incubation
+            self.assertEqual((self.job(job_id)['status'], self.job(job_id)['position']), ('running', None))
+            listing = self.api('GET', '/api/cradle/jobs')[1]
+            self.assertEqual((listing['active'], listing['ahead']), (1, 1))
+            self.assertEqual([j['job_id'] for j in listing['jobs']], [first])
+            self.assertEqual(self.api('POST', f'/api/cradle/jobs/{job_id}/cancel', b'')[0], 200)
+        for body in ({'kind':'ask','question':''}, {'kind':'ask','question':'x'*2001}, {'kind':'ask','question':'x','notes':[]}):
+            self.assertEqual(self.api('POST', '/api/cradle/jobs', body)[0], 400)
+
+    def test_unknown_source_is_not_returned_and_no_runner_is_refused(self):
+        self.settings(runner=None)
+        self.assertEqual(self.api('POST', '/api/cradle/jobs', {'kind':'ask','question':'問題'})[0], 409)
+        self.settings()
+        self.scenario('unknown-id')
+        with patch.object(cradle.brain_lookup, 'lookup', return_value=self.material()):
+            job = self.wait(self.make_ask(), 'done', 'failed')
+        self.assertEqual(job['status'], 'done')
+        self.assertIn('[UNKNOWN-ID]', job['result']['answer'])
+        self.assertEqual([s['id'] for s in job['result']['sources']], ['SRC-1'])
+
+    def test_partial_lookup_notice_is_in_the_answer(self):
+        material = {**self.material(), 'message':'部分材料未能讀取。'}
+        with patch.object(cradle.brain_lookup, 'lookup', return_value=material):
+            job = self.wait(self.make_ask(), 'done', 'failed')
+        self.assertEqual(job['status'], 'done')
+        self.assertIn(material['message'], job['result']['answer'])
+
+    def test_invalid_answer_files_fail(self):
+        with patch.object(cradle.brain_lookup, 'lookup', return_value=self.material()):
+            for scenario in ('invalid-utf8', 'empty-answer', 'long-answer'):
+                self.scenario(scenario)
+                job = self.wait(self.make_ask(), 'done', 'failed')
+                self.assertEqual((job['status'], job['error']['code']), ('failed', 'agent_failed'))
+
+    def test_ten_waiting_jobs_refuse_an_answer(self):
+        with patch.object(self.server.cradle, '_ensure_worker'):
+            for n in range(10):
+                self.post_job(question=f'排隊 {n}')
+            status, _ = self.api('POST', '/api/cradle/jobs', {'kind':'ask','question':'新問題'})
+            self.assertEqual(status, 409)
+
+    def test_answer_uses_the_same_locked_arguments_as_write(self):
+        for runner in ('claude', 'codex'):
+            self.settings(runner=runner)
+            with patch.object(cradle.brain_lookup, 'lookup', return_value=self.material()):
+                asked = self.make_ask()
+                self.assertEqual(self.wait(asked, 'done', 'failed')['status'], 'done')
+            written = self.post_job()
+            self.assertEqual(self.wait(written, 'done', 'failed')['status'], 'done')
+            ask_flags = self.log(asked)[0]['flags']
+            write_flags = self.log(written)[0]['flags']
+            if runner == 'codex':
+                ask_flags[ask_flags.index('-C') + 1] = '<run>'
+                write_flags[write_flags.index('-C') + 1] = '<run>'
+            self.assertEqual(ask_flags, write_flags)
+
+    def test_old_answer_is_removed_at_restart_without_removing_other_jobs(self):
+        from datetime import datetime, timedelta
+        keep = self.post_job()
+        self.wait(keep, 'done')
+        with patch.object(cradle.brain_lookup, 'lookup', return_value={'status':'no_material'}):
+            job_id = self.make_ask()
+            self.wait(job_id, 'done')
+        first, thread, _ = self.servers.pop()
+        first.shutdown(); first.server_close(); thread.join(30)
+        path = self.folder(job_id) / 'job.json'
+        state = json.loads(path.read_text(encoding='utf-8'))
+        state['ended_at'] = (datetime.now().astimezone() - timedelta(hours=25)).isoformat()
+        path.write_text(json.dumps(state), encoding='utf-8')
+        second = self.start()
+        self.assertEqual(self.api('GET', '/api/cradle/ask', server=second)[1], {'job':None, 'turns':[]})
+        self.assertFalse(self.folder(job_id).exists())
+        self.assertTrue(self.folder(keep).is_dir())
+
+    def test_restart_while_answering_resumes_the_job(self):
+        self.scenario('hang')
+        with patch.object(cradle.brain_lookup, 'lookup', return_value=self.material()):
+            job_id = self.make_ask()
+            self.wait_trace(lambda row: 'grandchild' in row)
+            first, thread, _ = self.servers.pop()
+            first.shutdown(); first.server_close(); thread.join(30)
+            self.scenario('success')
+            second = self.start()
+            job = self.wait(job_id, 'done', 'failed', server=second)
+        self.assertEqual((job['status'], job['result']['status']), ('done', 'answered'))
 
 
 class PipelineTests(CradleCase):
@@ -1530,7 +1820,7 @@ class RunnerSetupTests(CradleCase):
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(self.api('POST', '/api/cradle/settings', {'runner': None})[0], 200)
         self.assertEqual(json.loads(path.read_text(encoding='utf-8')), original)
-        self.assertEqual(self.api('GET', '/api/cradle/jobs')[1]['runner'], {'name': None, 'label': None, 'ready': False})
+        self.assertEqual(self.api('GET', '/api/cradle/jobs')[1]['runner'], {'name': None, 'label': None, 'ready': False, 'reason': None})
         for value in ({}, {'runner': 'bad'}, {'runner': []}, {'runner': True}, {'runner': 'claude', 'extra': 1}, [], None):
             self.assertEqual(self.api('POST', '/api/cradle/settings', value), (400, {'error': 'AI 設置的要求格式不正確。'}))
         self.assertEqual(self.api('POST', '/api/cradle/settings', raw=b'{bad', headers={**self.auth(), 'Content-Type': 'application/json'}),
@@ -1584,7 +1874,7 @@ class RunnerSetupTests(CradleCase):
         with patch.dict(os.environ, {'CRADLE_FAKE_CODEX': 'version-slow', 'CRADLE_FAKE_CODEX_DELAY': '1'}):
             started = time.monotonic()
             status, body = self.api('GET', '/api/cradle/jobs')
-            self.assertEqual((status, body['runner']), (200, {'name': 'claude', 'label': 'Claude Code', 'ready': None}))
+            self.assertEqual((status, body['runner']), (200, {'name': 'claude', 'label': 'Claude Code', 'ready': None, 'reason': None}))
             self.assertLess(time.monotonic() - started, 1)
             for _ in range(5):
                 self.assertEqual(self.api('GET', '/api/cradle/jobs')[0], 200)
@@ -1592,7 +1882,7 @@ class RunnerSetupTests(CradleCase):
         before = self.codex_traces()
         self.assertEqual([t['step'] for t in before], ['--version', 'login', 'sandbox'])
         for _ in range(5):
-            self.assertEqual(self.api('GET', '/api/cradle/jobs')[1]['runner'], {'name': 'claude', 'label': 'Claude Code', 'ready': True})
+            self.assertEqual(self.api('GET', '/api/cradle/jobs')[1]['runner'], {'name': 'claude', 'label': 'Claude Code', 'ready': True, 'reason': None})
         self.runners(refresh=False)
         self.assertEqual(self.codex_traces(), before)
         self.runners()

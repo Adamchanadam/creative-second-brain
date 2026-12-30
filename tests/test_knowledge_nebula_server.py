@@ -105,6 +105,100 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b'data-reader-hold', served)
         self.assertEqual((self.root / 'index.html').read_bytes(), disk)
 
+    def test_quick_answer_routes_require_token_and_post_origin(self):
+        token = {'X-Nebula-Token':self.server.token}
+        self.assertEqual(self.request('/api/cradle/ask')[0], 403)
+        self.assertEqual(self.request('/api/cradle/ask', headers=token)[0], 200)
+        self.assertEqual(self.request('/api/cradle/ask/clear', 'POST')[0], 403)
+        self.assertEqual(self.request('/api/cradle/ask/clear', 'POST', token)[0], 403)
+        self.assertEqual(self.request('/api/cradle/ask/clear', 'POST', {**token, 'Origin':'http://example.invalid'})[0], 403)
+        self.assertEqual(self.request('/api/cradle/ask/clear', 'POST', {**token, 'Origin':self.server.origin})[0], 200)
+
+    def test_home_state_token_and_slow_detection(self):
+        self.assertEqual(self.request('/api/home-state')[0], 403)
+        started, release = threading.Event(), threading.Event()
+        def slow_detection():
+            started.set(); release.wait(5)
+        worker = threading.Thread(target=slow_detection)
+        def summaries():
+            worker.start()
+            self.assertTrue(started.wait(1))
+            return {'runner': {'name':'claude', 'label':'Claude', 'ready':None}}
+        try:
+            with patch.object(self.server.cradle, 'summaries', side_effect=summaries):
+                before = time.monotonic()
+                status, data = self.request('/api/home-state', headers={'X-Nebula-Token':self.server.token})
+                self.assertLess(time.monotonic() - before, 2)
+                self.assertEqual(status, 200)
+                self.assertIsNone(json.loads(data)['runner']['ready'])
+                self.assertTrue(worker.is_alive())
+            original = self.server.cradle
+            self.server.cradle = server_module.NoCradle()
+            try:
+                self.assertIsNone(json.loads(self.request('/api/home-state', headers={'X-Nebula-Token':self.server.token})[1])['runner'])
+            finally:
+                self.server.cradle = original
+        finally:
+            release.set(); worker.join()
+
+    def test_home_state_non_windows_only_offers_copy(self):
+        with patch.object(server_module.os, 'name', 'posix'):
+            status, data = self.request('/api/home-state', headers={'X-Nebula-Token':self.server.token})
+        state = json.loads(data)
+        self.assertEqual(status, 200)
+        self.assertIsNone(state['runner'])
+        self.assertIs(state['supported'], False)
+        self.assertTrue(all(set(a) == {'label', 'prefix', 'installed', 'ready', 'reason'} for a in state['ais'].values()))
+
+    def test_home_state_keeps_copy_choices_without_cradle_module(self):
+        original, self.server.cradle = self.server.cradle, server_module.NoCradle()
+        try:
+            with patch.object(server_module, 'cradle', None):
+                status, data = self.request('/api/home-state', headers={'X-Nebula-Token':self.server.token})
+            ais = json.loads(data)['ais']
+            self.assertEqual(status, 200)
+            self.assertEqual({name: (ai['label'], ai['prefix']) for name, ai in ais.items()},
+                             {'claude': ('Claude', '/'), 'codex': ('Codex', '$')})
+            self.assertTrue(all(ai['ready'] is False for ai in ais.values()))
+        finally:
+            self.server.cradle = original
+
+    def test_home_state_carries_what_each_ai_can_do(self):
+        """The page derives everything about both AIs from this one answer."""
+        rows = [{'name':'claude', 'installed':True, 'ready':False, 'reason':'只用 API key 登入'}, {'name':'antigravity', 'installed':True, 'ready':False, 'reason':'x'}]
+        ask = lambda: json.loads(self.request('/api/home-state', headers={'X-Nebula-Token':self.server.token})[1])['ais']
+        with patch.object(self.server.cradle, 'summaries', return_value={'runner': {'name':None, 'label':None, 'ready':False}}), \
+                patch.object(self.server.cradle, 'runner_state', {'checked_at':'x', 'runners':rows}), patch.object(server_module.os, 'name', 'nt'):
+            ais = ask()
+            self.assertEqual(set(ais), {'claude', 'codex'})
+            self.assertEqual([ais['claude'][k] for k in ('installed', 'ready', 'reason')], [True, False, '只用 API key 登入'])
+            self.assertEqual([ais['codex'][k] for k in ('installed', 'ready', 'reason')], [None, None, None])
+        original, self.server.cradle = self.server.cradle, server_module.NoCradle()
+        try:
+            self.assertEqual([a['ready'] for a in ask().values()], [False, False])
+        finally:
+            self.server.cradle = original
+
+    def test_text_inbox_exact_bytes_and_limits(self):
+        headers = {'Origin':self.server.origin, 'X-Nebula-Token':self.server.token}
+        data = ('全文，。！？' * 500).encode('utf-8')
+        status, body = self.request('/api/inbox-text', 'POST', headers, data)
+        self.assertEqual(status, 200)
+        self.assertEqual((self.root / json.loads(body)['path']).read_bytes(), data)
+        inbox = self.root / '.reader-runtime' / 'inbox'
+        for value in (b'', b'  \n\t', b'\xff', b'x' * 1048577):
+            self.assertNotEqual(self.request('/api/inbox-text', 'POST', headers, value)[0], 200)
+            self.assertEqual(len(list(inbox.iterdir())), 1)
+        value = b'x' * 1048576
+        status, body = self.request('/api/inbox-text', 'POST', headers, value)
+        self.assertEqual(status, 200)
+        self.assertEqual((self.root / json.loads(body)['path']).read_bytes(), value)
+
+    def test_removed_open_route_reports_no_such_operation(self):
+        headers = {'Origin':self.server.origin, 'X-Nebula-Token':self.server.token}
+        status, body = self.request('/api/open-ai', 'POST', headers, b'')
+        self.assertEqual((status, json.loads(body)), (404, {'error':'沒有此操作。'}))
+
     def test_asset_error_is_reported_without_replacing_pages(self):
         home = self.root / 'index.html'
         home.write_bytes(b'home before')

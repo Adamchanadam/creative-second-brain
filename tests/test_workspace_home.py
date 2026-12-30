@@ -106,7 +106,7 @@ class HomePageTests(unittest.TestCase):
         self.assertEqual(page.count('data-skill="brain-'), 15)
         self.assertEqual(len(re.findall(r'class="op"', page)), 16)
         self.assertIn('id="prompts"', page)
-        self.assertIn('15 項</span>', page)
+        self.assertIn('16 項</span>', page)
         self.assertIn('data-quick="brain-ask"', page)
         self.assertEqual(page.count('創造型第二大腦 | Adam Chan'), 1)
         fields = re.findall(r'<textarea\b[^>]* id="public-command-([^"]+)"', page)
@@ -118,6 +118,12 @@ class HomePageTests(unittest.TestCase):
         self.assertEqual(sorted(names, key=nav.index), names)
         self.assertEqual(len(re.findall(r'<script type="application/json" id="wd-data">', page)), 1)
         self.assertEqual(page.count('<script>const HOME_SYNC=null;</script>'), 1)
+        self.assertIn('class="gb ai-choice"', page)
+        self.assertIn('class="ai-list drop"', page)
+        self.assertIn('/api/home-state', page)
+        self.assertNotIn('/api/open-ai', page)
+        self.assertIn('/api/inbox-text', page)
+        self.assertNotRegex(page, r'@@[A-Z_]+@@')
         json.loads(re.search(r'<script type="application/json" id="wd-data">(.*?)</script>', page, re.S).group(1))
 
     def test_guide_reports_locked_and_unchanged_home(self):
@@ -264,6 +270,18 @@ class HomePageTests(unittest.TestCase):
         with patch.object(knowledge_nebula, 'collect', side_effect=RuntimeError('unexpected')):
             with self.assertRaises(RuntimeError):
                 home.document(**self.args)
+
+    def test_scenes_include_all_home_operations(self):
+        scenes = daily_home.load_scenes(RUNTIME / 'assets' / 'guide', ENTRIES)
+        operations = scenes['operations']
+        self.assertEqual(len(operations), 14)
+        self.assertEqual(set(operations), ({entry['skill'] for entry in ENTRIES} - {'brain-guide', 'brain-nebula'}) | {'brain-ask'})
+        self.assertEqual({key for key, row in operations.items() if 'home' in row},
+                         {'brain-url', 'brain-text', 'brain-image', 'brain-ask', 'brain-think'})
+        page = home.document(**self.args)
+        data = json.loads(re.search(r'<script type="application/json" id="wd-data">(.*?)</script>', page, re.S).group(1))
+        for key, row in operations.items():
+            self.assertEqual(data['ops'][key].get('home'), row.get('home'))
 
     def test_scenes_reject_unknown_skill(self):
         with patch.object(daily_home, 'json') as fake:
